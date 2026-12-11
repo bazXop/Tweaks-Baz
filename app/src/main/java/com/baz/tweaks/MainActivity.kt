@@ -1,12 +1,15 @@
 package com.baz.tweaks
 
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,8 +25,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,7 +55,10 @@ class MainActivity : ComponentActivity() {
         Shizuku.addRequestPermissionResultListener(shizukuListener)
 
         setContent {
-            TweaksBazApp(refreshTrigger = refreshTrigger, onManualRefresh = { refreshTrigger++ })
+            AuthGate(
+                refreshTrigger = refreshTrigger,
+                onManualRefresh = { refreshTrigger++ }
+            )
         }
     }
 
@@ -56,21 +69,186 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
+fun AuthGate(refreshTrigger: Int, onManualRefresh: () -> Unit) {
+    val context = LocalContext.current
+    val auth = remember { FirebaseAuth.getInstance() }
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(auth.currentUser) }
+
+    if (currentUser == null) {
+        LoginScreen(
+            onLoginSuccess = { user -> currentUser = user }
+        )
+    } else {
+        TweaksBazApp(
+            user = currentUser!!,
+            refreshTrigger = refreshTrigger,
+            onManualRefresh = onManualRefresh,
+            onLogout = {
+                auth.signOut()
+                try {
+                    val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()
+                    GoogleSignIn.getClient(context, gso).signOut()
+                } catch (_: Exception) {}
+                currentUser = null
+            }
+        )
+    }
+}
+
+@Composable
+fun LoginScreen(onLoginSuccess: (FirebaseUser) -> Unit) {
+    val context = LocalContext.current
+    val auth = remember { FirebaseAuth.getInstance() }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val webClientId = remember {
+        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (resId != 0) context.getString(resId) else ""
+    }
+
+    val googleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            try {
+                val account = task.getResult(ApiException::class.java)
+                val idToken = account?.idToken
+                if (idToken != null) {
+                    val credential = GoogleAuthProvider.getCredential(idToken, null)
+                    auth.signInWithCredential(credential)
+                        .addOnCompleteListener { authTask ->
+                            isLoading = false
+                            if (authTask.isSuccessful && auth.currentUser != null) {
+                                onLoginSuccess(auth.currentUser!!)
+                            } else {
+                                errorMsg = "Firebase Login Failed: ${authTask.exception?.message}"
+                            }
+                        }
+                } else {
+                    isLoading = false
+                    errorMsg = "ID Token nahi mila. Firebase se google-services.json dobara download karein."
+                }
+            } catch (e: ApiException) {
+                isLoading = false
+                errorMsg = "Google Sign-In Error (Code ${e.statusCode}): ${e.message}"
+            }
+        } else {
+            isLoading = false
+            errorMsg = "Sign-In cancel kar diya gaya."
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF000000)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF101318), RoundedCornerShape(20.dp))
+                    .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                    .padding(24.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "TWEAKS BAZ",
+                        color = Color.White,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.sp
+                    )
+                    Text(
+                        text = "Dual-Engine Root & Shizuku Performance Suite",
+                        color = Color(0xFF00E5FF),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Button(
+                        onClick = {
+                            if (webClientId.isBlank()) {
+                                errorMsg = "default_web_client_id missing! Firebase mein Google enable karke google-services.json dobara copy karein."
+                                return@Button
+                            }
+                            errorMsg = null
+                            isLoading = true
+                            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                                .requestIdToken(webClientId)
+                                .requestEmail()
+                                .build()
+                            val client = GoogleSignIn.getClient(context, gso)
+                            googleLauncher.launch(client.signInIntent)
+                        },
+                        enabled = !isLoading,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = Color.Black,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "CONTINUE WITH GOOGLE",
+                                color = Color.Black,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp
+                            )
+                        }
+                    }
+
+                    if (errorMsg != null) {
+                        Text(
+                            text = errorMsg!!,
+                            color = Color(0xFFFF1744),
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TweaksBazApp(
+    user: FirebaseUser,
+    refreshTrigger: Int,
+    onManualRefresh: () -> Unit,
+    onLogout: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var engineMode by remember { mutableStateOf(EngineMode.NONE) }
     var telemetry by remember { mutableStateOf(ShellManager.getTelemetry(context)) }
-    var consoleLog by remember { mutableStateOf("Tweaks Baz Pro v5.0 Ready.") }
+    var consoleLog by remember { mutableStateOf("Welcome ${user.displayName ?: user.email ?: "User"}! Tweaks Baz v6.0 Ready.") }
     var isBusy by remember { mutableStateOf(false) }
 
     var isHudRunning by remember { mutableStateOf(FloatingHudService.isRunning) }
     var isHudHidden by remember { mutableStateOf(FloatingHudService.isHidden) }
     var installedApps by remember { mutableStateOf<List<InstalledAppItem>>(emptyList()) }
 
-    // Active selection states for UI highlight
     var activeProfile by remember { mutableStateOf<String?>(null) }
     var activeAnimScale by remember { mutableStateOf<String?>(null) }
     var activeResScale by remember { mutableStateOf<Int?>(null) }
@@ -175,26 +353,35 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "TWEAKS BAZ",
                         color = Color.White,
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.5.sp
                     )
                     Text(
-                        text = "Dual-Engine Pro • v5.0",
+                        text = user.email ?: "Signed In",
                         color = Color.Gray,
                         fontSize = 11.sp
                     )
                 }
-                OutlinedButton(
-                    onClick = onManualRefresh,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                ) {
-                    Text("REFRESH", color = neonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = onManualRefresh,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("REFRESH", color = neonCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onLogout,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("LOGOUT", color = neonRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -275,7 +462,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                         runTask("RAM & Cache Clean") { ShellManager.cleanRamAndCache(engineMode) }
                     },
                     onCompilePkg = { pkg ->
-                        runTask("DEX Compile: $pkg") { ShellManager.compilePackageSpeed(engineMode, pkg) }
+                        runTask("Game Lag Fix: $pkg") { ShellManager.compilePackageSpeed(engineMode, pkg) }
                     }
                 )
                 3 -> RootKernelTab(
@@ -290,27 +477,27 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     neonRed = neonRed,
                     isBusy = isBusy,
                     onGovernor = { gov ->
-                        runTask("CPU Governor: $gov", onDone = { activeGovernor = gov }) {
+                        runTask("CPU Speed: $gov", onDone = { activeGovernor = gov }) {
                             ShellManager.setCpuGovernor(engineMode, gov)
                         }
                     },
                     onThermal = { disable ->
-                        val lbl = if (disable) "Disable Thermal" else "Restore Thermal"
+                        val lbl = if (disable) "Heating Limit OFF" else "Heating Limit ON"
                         runTask(lbl, onDone = { activeThermalDisabled = disable }) {
                             ShellManager.setThermalControl(engineMode, disable)
                         }
                     },
                     onSwappiness = { sw ->
-                        runTask("Swappiness: $sw", onDone = { activeSwappiness = sw }) {
+                        runTask("RAM Mode: $sw", onDone = { activeSwappiness = sw }) {
                             ShellManager.setSwappiness(engineMode, sw)
                         }
                     },
                     onDropCache = {
-                        runTask("Drop Kernel Caches") { ShellManager.dropKernelCaches(engineMode) }
+                        runTask("Clear RAM Cache") { ShellManager.dropKernelCaches(engineMode) }
                     },
                     onKernelReset = {
                         runTask(
-                            label = "Kernel Stock Reset",
+                            label = "Reset All to Normal",
                             onDone = {
                                 activeGovernor = "schedutil"
                                 activeThermalDisabled = false

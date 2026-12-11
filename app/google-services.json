@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "372256940102",
+    "project_id": "tweaks-baz",
+    "storage_bucket": "tweaks-baz.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:372256940102:android:bcd11e3586ee6aa8666a47",
+        "android_client_info": {
+          "package_name": "com.baz.tweaks"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "372256940102-kj29o44tbnibm8h2i4fbb8im009qjf5s.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.baz.tweaks",
+            "certificate_hash": "3a76814e2b75c8449544617334a5eb79d7f4d4f6"
+          }
+        },
+        {
+          "client_id": "372256940102-4672bpp4c34555pm0nii6m3kggqk9djn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDIWBUf6jK8xUUatIQPZ58as_XsyyG2SxI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "372256940102-4672bpp4c34555pm0nii6m3kggqk9djn.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
