@@ -1,7 +1,10 @@
 package com.baz.tweaks
 
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -60,17 +63,54 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var engineMode by remember { mutableStateOf(EngineMode.NONE) }
     var telemetry by remember { mutableStateOf(ShellManager.getTelemetry(context)) }
-    var consoleLog by remember { mutableStateOf("Tweaks Baz Engine v3.0 Ready.") }
+    var consoleLog by remember { mutableStateOf("Tweaks Baz Engine v4.0 Ready.") }
     var isBusy by remember { mutableStateOf(false) }
+
+    var isHudRunning by remember { mutableStateOf(FloatingHudService.isRunning) }
+    var isHudHidden by remember { mutableStateOf(FloatingHudService.isHidden) }
 
     LaunchedEffect(refreshTrigger) {
         engineMode = withContext(Dispatchers.IO) { ShellManager.detectMode() }
+        isHudRunning = FloatingHudService.isRunning
+        isHudHidden = FloatingHudService.isHidden
     }
 
     LaunchedEffect(Unit) {
         while (true) {
             telemetry = ShellManager.getTelemetry(context)
-            delay(2000)
+            isHudRunning = FloatingHudService.isRunning
+            isHudHidden = FloatingHudService.isHidden
+            delay(1500)
+        }
+    }
+
+    fun handleHudHideShow() {
+        if (!Settings.canDrawOverlays(context)) {
+            consoleLog = "Overlay permission required! Settings khul rahi hai..."
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            context.startActivity(intent)
+            return
+        }
+
+        if (!isHudRunning) {
+            val intent = Intent(context, FloatingHudService::class.java).apply {
+                action = FloatingHudService.ACTION_SHOW
+            }
+            context.startForegroundService(intent)
+            isHudRunning = true
+            isHudHidden = false
+            consoleLog = "Floating HUD: SHOWN (Tap notification anytime to Hide/Show)"
+        } else {
+            val nextHidden = !isHudHidden
+            val intent = Intent(context, FloatingHudService::class.java).apply {
+                action = if (nextHidden) FloatingHudService.ACTION_HIDE else FloatingHudService.ACTION_SHOW
+            }
+            context.startService(intent)
+            isHudHidden = nextHidden
+            consoleLog = if (nextHidden) "Floating HUD: HIDDEN" else "Floating HUD: SHOWN"
         }
     }
 
@@ -118,7 +158,6 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -133,7 +172,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                         letterSpacing = 1.5.sp
                     )
                     Text(
-                        text = "Dual-Engine Suite • Phase 3",
+                        text = "Dual-Engine Suite • v4.0",
                         color = Color.Gray,
                         fontSize = 11.sp
                     )
@@ -151,6 +190,8 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                 0 -> DashboardTab(
                     engineMode = engineMode,
                     telemetry = telemetry,
+                    isHudVisible = isHudRunning && !isHudHidden,
+                    onToggleHudHideShow = { handleHudHideShow() },
                     cardDark = cardDark,
                     neonCyan = neonCyan,
                     neonGreen = neonGreen,
@@ -207,7 +248,6 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                 )
             }
 
-            // Shared Live Console
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -235,91 +275,11 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
 }
 
 @Composable
-fun RootKernelTab(
-    isRoot: Boolean,
-    cardDark: Color,
-    neonCyan: Color,
-    neonGreen: Color,
-    neonAmber: Color,
-    neonRed: Color,
-    isBusy: Boolean,
-    onGovernor: (String) -> Unit,
-    onThermal: (Boolean) -> Unit,
-    onSwappiness: (Int) -> Unit,
-    onDropCache: () -> Unit,
-    onKernelReset: () -> Unit
-) {
-    if (!isRoot) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(neonRed.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
-                .border(1.dp, neonRed, RoundedCornerShape(14.dp))
-                .padding(14.dp)
-        ) {
-            Text(
-                text = "ROOT ACCESS REQUIRED: Kernel tweaks sirf KernelSU / Magisk root mode mein kaam karte hain.",
-                color = neonRed,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-
-    val enabled = isRoot && !isBusy
-
-    // CPU Governor
-    TweakCard("CPU GOVERNOR TUNER", "All CPU cores ki scaling policy control karo.", cardDark, neonRed) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("SCHEDUTIL", neonCyan, enabled, Modifier.weight(1f)) { onGovernor("schedutil") }
-            ActionChip("PERFORM", neonRed, enabled, Modifier.weight(1f)) { onGovernor("performance") }
-            ActionChip("POWERSAVE", neonGreen, enabled, Modifier.weight(1f)) { onGovernor("powersave") }
-        }
-    }
-
-    // Thermal Control
-    TweakCard("THERMAL THROTTLING CONTROL", "Gaming mein frame drops rokne ke liye thermal pause karo. Overheat hone par restore zaroor karein.", cardDark, neonAmber) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("DISABLE THERMAL", neonRed, enabled, Modifier.weight(1f)) { onThermal(true) }
-            ActionChip("RESTORE SAFE", neonGreen, enabled, Modifier.weight(1f)) { onThermal(false) }
-        }
-    }
-
-    // Kernel RAM & ZRAM
-    TweakCard("KERNEL RAM & ZRAM (SWAPPINESS)", "Kam swappiness = direct RAM speed, zyada = heavy multitasking.", cardDark, neonCyan) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("10 GAMING", neonGreen, enabled, Modifier.weight(1f)) { onSwappiness(10) }
-            ActionChip("60 STOCK", Color.Gray, enabled, Modifier.weight(1f)) { onSwappiness(60) }
-            ActionChip("100 ZRAM", neonCyan, enabled, Modifier.weight(1f)) { onSwappiness(100) }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Button(
-            onClick = onDropCache,
-            enabled = enabled,
-            colors = ButtonDefaults.buttonColors(containerColor = neonCyan),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("DROP KERNEL CACHES (FREE RAM)", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-        }
-    }
-
-    // One-Tap Stock Kernel Reset
-    Button(
-        onClick = onKernelReset,
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor = neonRed),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text("ONE-TAP KERNEL STOCK RESET", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-    }
-}
-
-@Composable
 fun DashboardTab(
     engineMode: EngineMode,
     telemetry: SystemTelemetry,
+    isHudVisible: Boolean,
+    onToggleHudHideShow: () -> Unit,
     cardDark: Color,
     neonCyan: Color,
     neonGreen: Color,
@@ -357,6 +317,46 @@ fun DashboardTab(
                     Text("GRANT SHIZUKU PERMISSION", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+    }
+
+    // Floating HUD HIDE / SHOW Card
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cardDark, RoundedCornerShape(14.dp))
+            .border(1.dp, if (isHudVisible) neonGreen.copy(alpha = 0.7f) else Color.DarkGray, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "FLOATING GAMING HUD",
+                color = if (isHudVisible) neonGreen else Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (isHudVisible) "Currently Visible on Screen" else "Currently Hidden",
+                color = Color.Gray,
+                fontSize = 11.sp
+            )
+        }
+        Button(
+            onClick = onToggleHudHideShow,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isHudVisible) neonAmber else neonCyan
+            ),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = if (isHudVisible) "HIDE HUD" else "SHOW HUD",
+                color = Color.Black,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
         }
     }
 
@@ -407,6 +407,84 @@ fun DashboardTab(
         SpecRow("Chipset", telemetry.hardware)
         SpecRow("OS", telemetry.androidVersion)
         SpecRow("Kernel", telemetry.kernelVersion)
+    }
+}
+
+@Composable
+fun RootKernelTab(
+    isRoot: Boolean,
+    cardDark: Color,
+    neonCyan: Color,
+    neonGreen: Color,
+    neonAmber: Color,
+    neonRed: Color,
+    isBusy: Boolean,
+    onGovernor: (String) -> Unit,
+    onThermal: (Boolean) -> Unit,
+    onSwappiness: (Int) -> Unit,
+    onDropCache: () -> Unit,
+    onKernelReset: () -> Unit
+) {
+    if (!isRoot) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(neonRed.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                .border(1.dp, neonRed, RoundedCornerShape(14.dp))
+                .padding(14.dp)
+        ) {
+            Text(
+                text = "ROOT ACCESS REQUIRED: Kernel tweaks sirf KernelSU / Magisk root mode mein kaam karte hain.",
+                color = neonRed,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+
+    val enabled = isRoot && !isBusy
+
+    TweakCard("CPU GOVERNOR TUNER", "All CPU cores ki scaling policy control karo.", cardDark, neonRed) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("SCHEDUTIL", neonCyan, enabled, Modifier.weight(1f)) { onGovernor("schedutil") }
+            ActionChip("PERFORM", neonRed, enabled, Modifier.weight(1f)) { onGovernor("performance") }
+            ActionChip("POWERSAVE", neonGreen, enabled, Modifier.weight(1f)) { onGovernor("powersave") }
+        }
+    }
+
+    TweakCard("THERMAL THROTTLING CONTROL", "Gaming mein frame drops rokne ke liye thermal pause karo. Overheat hone par restore zaroor karein.", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("DISABLE THERMAL", neonRed, enabled, Modifier.weight(1f)) { onThermal(true) }
+            ActionChip("RESTORE SAFE", neonGreen, enabled, Modifier.weight(1f)) { onThermal(false) }
+        }
+    }
+
+    TweakCard("KERNEL RAM & ZRAM (SWAPPINESS)", "Kam swappiness = direct RAM speed, zyada = heavy multitasking.", cardDark, neonCyan) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("10 GAMING", neonGreen, enabled, Modifier.weight(1f)) { onSwappiness(10) }
+            ActionChip("60 STOCK", Color.Gray, enabled, Modifier.weight(1f)) { onSwappiness(60) }
+            ActionChip("100 ZRAM", neonCyan, enabled, Modifier.weight(1f)) { onSwappiness(100) }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Button(
+            onClick = onDropCache,
+            enabled = enabled,
+            colors = ButtonDefaults.buttonColors(containerColor = neonCyan),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("DROP KERNEL CACHES (FREE RAM)", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+    }
+
+    Button(
+        onClick = onKernelReset,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = neonRed),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("ONE-TAP KERNEL STOCK RESET", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
     }
 }
 
