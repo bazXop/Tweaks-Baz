@@ -11,8 +11,8 @@ android {
         applicationId = "com.baz.tweaks"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "3.0-phase3"
+        versionCode = 4
+        versionName = "4.0-phase4"
     }
 
     buildTypes {
