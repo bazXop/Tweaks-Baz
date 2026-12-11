@@ -419,7 +419,7 @@ fun DashboardTab(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "FLOATING GAMING HUD",
+                text = "FPS MUTTER",
                 color = if (isHudVisible) neonGreen else Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
@@ -439,7 +439,7 @@ fun DashboardTab(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Text(
-                text = if (isHudVisible) "HIDE HUD" else "SHOW HUD",
+                text = if (isHudVisible) "HIDE" else "SHOW",
                 color = Color.Black,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold

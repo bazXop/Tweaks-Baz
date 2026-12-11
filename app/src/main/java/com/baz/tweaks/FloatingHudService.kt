@@ -15,12 +15,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 class FloatingHudService : Service() {
 
@@ -38,37 +40,14 @@ class FloatingHudService : Service() {
 
     private lateinit var windowManager: WindowManager
     private var hudView: TextView? = null
-    private val handler = Handler(Looper.getMainLooper())
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var executor: ScheduledExecutorService? = null
 
-    private var frameCount = 0
-    private var lastFpsTime = System.nanoTime()
-    private var currentFps = 0
+    private var engineMode: EngineMode = EngineMode.NONE
+    private var lastFlipCount: Long = -1L
+    private var lastTimeMs: Long = 0L
 
-    private val frameCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (!isRunning) return
-            frameCount++
-            val elapsed = frameTimeNanos - lastFpsTime
-            if (elapsed >= 1_000_000_000L) {
-                currentFps = (frameCount * 1_000_000_000L / elapsed).toInt()
-                frameCount = 0
-                lastFpsTime = frameTimeNanos
-            }
-            Choreographer.getInstance().postFrameCallback(this)
-        }
-    }
-
-    private val updateRunnable = object : Runnable {
-        override fun run() {
-            if (!isRunning) return
-            if (!isHidden) {
-                val t = ShellManager.getTelemetry(this@FloatingHudService)
-                val ramPct = if (t.ramTotalMb > 0) (t.ramUsedMb * 100 / t.ramTotalMb).toInt() else 0
-                hudView?.text = "FPS: $currentFps  |  ${t.batteryTempC}°C  |  RAM: $ramPct%"
-            }
-            handler.postDelayed(this, 1000)
-        }
-    }
+    private val parcelRegex = Regex("Parcel\\(\\s*[0-9a-fA-F]+\\s+([0-9a-fA-F]+)")
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,8 +57,57 @@ class FloatingHudService : Service() {
         isHidden = false
         startForegroundNotification()
         setupOverlay()
-        Choreographer.getInstance().postFrameCallback(frameCallback)
-        handler.post(updateRunnable)
+        startRealFpsLoop()
+    }
+
+    private fun startRealFpsLoop() {
+        executor = Executors.newSingleThreadScheduledExecutor()
+        executor?.scheduleAtFixedRate({
+            if (!isRunning || isHidden) return@scheduleAtFixedRate
+
+            if (engineMode == EngineMode.NONE || engineMode == EngineMode.SHIZUKU_NO_PERM) {
+                engineMode = ShellManager.detectMode()
+            }
+
+            if (engineMode != EngineMode.ROOT && engineMode != EngineMode.SHIZUKU) {
+                updateHudText("NO ENGINE", Color.parseColor("#FF1744"))
+                return@scheduleAtFixedRate
+            }
+
+            val output = ShellManager.executeCommand(engineMode, "service call SurfaceFlinger 1013")
+            val match = parcelRegex.find(output)
+            val nowMs = System.currentTimeMillis()
+
+            if (match != null) {
+                val currentFlipCount = match.groupValues[1].toLongOrNull(16) ?: -1L
+                if (currentFlipCount >= 0) {
+                    if (lastFlipCount >= 0 && nowMs > lastTimeMs) {
+                        val deltaFrames = currentFlipCount - lastFlipCount
+                        val deltaMs = nowMs - lastTimeMs
+                        val fps = if (deltaFrames >= 0) {
+                            ((deltaFrames * 1000L) / deltaMs).toInt()
+                        } else {
+                            0
+                        }
+                        val color = when {
+                            fps >= 55 -> Color.parseColor("#00E676") // Neon Green
+                            fps >= 35 -> Color.parseColor("#FFAB00") // Amber
+                            else -> Color.parseColor("#FF1744")      // Red
+                        }
+                        updateHudText("$fps FPS", color)
+                    }
+                    lastFlipCount = currentFlipCount
+                    lastTimeMs = nowMs
+                }
+            }
+        }, 0, 1000, TimeUnit.MILLISECONDS)
+    }
+
+    private fun updateHudText(text: String, color: Int) {
+        mainHandler.post {
+            hudView?.text = text
+            hudView?.setTextColor(color)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -93,6 +121,9 @@ class FloatingHudService : Service() {
 
     private fun setHudHidden(hidden: Boolean) {
         isHidden = hidden
+        if (!hidden) {
+            lastFlipCount = -1L
+        }
         hudView?.visibility = if (hidden) View.GONE else View.VISIBLE
         updateNotification()
     }
@@ -109,10 +140,10 @@ class FloatingHudService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val statusText = if (isHidden) "HUD Hidden • Tap to SHOW" else "HUD Visible • Tap to HIDE"
+        val statusText = if (isHidden) "Hidden • Tap to SHOW" else "Visible • Tap to HIDE"
 
         return Notification.Builder(this, channelId)
-            .setContentTitle("Tweaks Baz HUD")
+            .setContentTitle("FPS MUTTER")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.ic_menu_info_details)
             .setContentIntent(pendingIntent)
@@ -125,7 +156,7 @@ class FloatingHudService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             channelId,
-            "Tweaks Baz Floating HUD",
+            "FPS MUTTER Overlay",
             NotificationManager.IMPORTANCE_LOW
         )
         nm.createNotificationChannel(channel)
@@ -147,11 +178,11 @@ class FloatingHudService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val tv = TextView(this).apply {
-            text = "FPS: --  |  --°C  |  RAM: --%"
+            text = "-- FPS"
             setTextColor(Color.parseColor("#00E676"))
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setPadding(24, 12, 24, 12)
+            textSize = 13f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(24, 10, 24, 10)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#CC080A0E"))
                 cornerRadius = 28f
@@ -202,8 +233,7 @@ class FloatingHudService : Service() {
     override fun onDestroy() {
         isRunning = false
         isHidden = false
-        handler.removeCallbacks(updateRunnable)
-        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        executor?.shutdownNow()
         try {
             hudView?.let { windowManager.removeView(it) }
         } catch (_: Exception) {}
