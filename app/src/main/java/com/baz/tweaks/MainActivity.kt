@@ -63,14 +63,16 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var engineMode by remember { mutableStateOf(EngineMode.NONE) }
     var telemetry by remember { mutableStateOf(ShellManager.getTelemetry(context)) }
-    var consoleLog by remember { mutableStateOf("Tweaks Baz Engine v4.0 Ready.") }
+    var consoleLog by remember { mutableStateOf("Tweaks Baz Pro v5.0 Ready.") }
     var isBusy by remember { mutableStateOf(false) }
 
     var isHudRunning by remember { mutableStateOf(FloatingHudService.isRunning) }
     var isHudHidden by remember { mutableStateOf(FloatingHudService.isHidden) }
+    var installedApps by remember { mutableStateOf<List<InstalledAppItem>>(emptyList()) }
 
     LaunchedEffect(refreshTrigger) {
         engineMode = withContext(Dispatchers.IO) { ShellManager.detectMode() }
+        installedApps = withContext(Dispatchers.IO) { GameHelper.getInstalledUserApps(context) }
         isHudRunning = FloatingHudService.isRunning
         isHudHidden = FloatingHudService.isHidden
     }
@@ -140,12 +142,13 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     .fillMaxWidth()
                     .background(Color(0xFF0A0D12))
                     .navigationBarsPadding()
-                    .padding(vertical = 10.dp, horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                NavTabButton("DASHBOARD", selectedTab == 0, neonCyan, Modifier.weight(1f)) { selectedTab = 0 }
-                NavTabButton("TWEAKS", selectedTab == 1, neonGreen, Modifier.weight(1f)) { selectedTab = 1 }
-                NavTabButton("ROOT", selectedTab == 2, neonRed, Modifier.weight(1f)) { selectedTab = 2 }
+                NavTabButton("HOME", selectedTab == 0, neonCyan, Modifier.weight(1f)) { selectedTab = 0 }
+                NavTabButton("GAMES", selectedTab == 1, neonAmber, Modifier.weight(1f)) { selectedTab = 1 }
+                NavTabButton("TWEAKS", selectedTab == 2, neonGreen, Modifier.weight(1f)) { selectedTab = 2 }
+                NavTabButton("ROOT", selectedTab == 3, neonRed, Modifier.weight(1f)) { selectedTab = 3 }
             }
         }
     ) { innerPadding ->
@@ -172,7 +175,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                         letterSpacing = 1.5.sp
                     )
                     Text(
-                        text = "Dual-Engine Suite • v4.0",
+                        text = "Dual-Engine Pro • v5.0",
                         color = Color.Gray,
                         fontSize = 11.sp
                     )
@@ -202,7 +205,28 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                         runTask("Profile: $profile") { ShellManager.applyProfile(engineMode, profile) }
                     }
                 )
-                1 -> TweaksTab(
+                1 -> GamesTab(
+                    apps = installedApps,
+                    cardDark = cardDark,
+                    neonAmber = neonAmber,
+                    neonCyan = neonCyan,
+                    isBusy = isBusy,
+                    onBoostAndLaunch = { app ->
+                        if (isBusy) return@GamesTab
+                        isBusy = true
+                        consoleLog = "Boosting ${app.name}..."
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) { GameHelper.boostGame(engineMode, app.packageName) }
+                            consoleLog = res
+                            isBusy = false
+                            val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                            if (launchIntent != null) {
+                                context.startActivity(launchIntent)
+                            }
+                        }
+                    }
+                )
+                2 -> TweaksTab(
                     cardDark = cardDark,
                     neonCyan = neonCyan,
                     neonGreen = neonGreen,
@@ -221,7 +245,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                         runTask("DEX Compile: $pkg") { ShellManager.compilePackageSpeed(engineMode, pkg) }
                     }
                 )
-                2 -> RootKernelTab(
+                3 -> RootKernelTab(
                     isRoot = engineMode == EngineMode.ROOT,
                     cardDark = cardDark,
                     neonCyan = neonCyan,
@@ -275,6 +299,70 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
 }
 
 @Composable
+fun GamesTab(
+    apps: List<InstalledAppItem>,
+    cardDark: Color,
+    neonAmber: Color,
+    neonCyan: Color,
+    isBusy: Boolean,
+    onBoostAndLaunch: (InstalledAppItem) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filtered = remember(apps, searchQuery) {
+        if (searchQuery.isBlank()) apps
+        else apps.filter {
+            it.name.contains(searchQuery, ignoreCase = true) ||
+            it.packageName.contains(searchQuery, ignoreCase = true)
+        }
+    }
+
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        singleLine = true,
+        label = { Text("Search Game or App...", fontSize = 12.sp) },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedBorderColor = neonAmber,
+            unfocusedBorderColor = Color.DarkGray
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    if (filtered.isEmpty()) {
+        Text("Koi app nahi mila.", color = Color.Gray, fontSize = 12.sp)
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            filtered.take(25).forEach { app ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(cardDark, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(app.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(app.packageName, color = Color.Gray, fontSize = 10.sp)
+                    }
+                    Button(
+                        onClick = { onBoostAndLaunch(app) },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("BOOST", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun DashboardTab(
     engineMode: EngineMode,
     telemetry: SystemTelemetry,
@@ -320,7 +408,6 @@ fun DashboardTab(
         }
     }
 
-    // Floating HUD HIDE / SHOW Card
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -596,7 +683,7 @@ fun NavTabButton(label: String, selected: Boolean, accent: Color, modifier: Modi
             .clickable { onClick() }
             .padding(vertical = 10.dp)
     ) {
-        Text(label, color = if (selected) accent else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+        Text(label, color = if (selected) accent else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
