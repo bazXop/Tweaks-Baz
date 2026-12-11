@@ -70,6 +70,14 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
     var isHudHidden by remember { mutableStateOf(FloatingHudService.isHidden) }
     var installedApps by remember { mutableStateOf<List<InstalledAppItem>>(emptyList()) }
 
+    // Active selection states for UI highlight
+    var activeProfile by remember { mutableStateOf<String?>(null) }
+    var activeAnimScale by remember { mutableStateOf<String?>(null) }
+    var activeResScale by remember { mutableStateOf<Int?>(null) }
+    var activeGovernor by remember { mutableStateOf<String?>(null) }
+    var activeThermalDisabled by remember { mutableStateOf<Boolean?>(null) }
+    var activeSwappiness by remember { mutableStateOf<Int?>(null) }
+
     LaunchedEffect(refreshTrigger) {
         engineMode = withContext(Dispatchers.IO) { ShellManager.detectMode() }
         installedApps = withContext(Dispatchers.IO) { GameHelper.getInstalledUserApps(context) }
@@ -104,7 +112,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
             context.startForegroundService(intent)
             isHudRunning = true
             isHudHidden = false
-            consoleLog = "Floating HUD: SHOWN (Tap notification anytime to Hide/Show)"
+            consoleLog = "FPS Meter: SHOWN (Tap notification anytime to Hide/Show)"
         } else {
             val nextHidden = !isHudHidden
             val intent = Intent(context, FloatingHudService::class.java).apply {
@@ -112,17 +120,18 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
             }
             context.startService(intent)
             isHudHidden = nextHidden
-            consoleLog = if (nextHidden) "Floating HUD: HIDDEN" else "Floating HUD: SHOWN"
+            consoleLog = if (nextHidden) "FPS Meter: HIDDEN" else "FPS Meter: SHOWN"
         }
     }
 
-    fun runTask(label: String, task: () -> String) {
+    fun runTask(label: String, onDone: () -> Unit = {}, task: () -> String) {
         if (isBusy) return
         isBusy = true
         consoleLog = "Running: $label..."
         scope.launch {
             val result = withContext(Dispatchers.IO) { task() }
             consoleLog = "[$label]\n$result"
+            onDone()
             isBusy = false
         }
     }
@@ -194,6 +203,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     engineMode = engineMode,
                     telemetry = telemetry,
                     isHudVisible = isHudRunning && !isHudHidden,
+                    activeProfile = activeProfile,
                     onToggleHudHideShow = { handleHudHideShow() },
                     cardDark = cardDark,
                     neonCyan = neonCyan,
@@ -202,7 +212,24 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     neonRed = neonRed,
                     isBusy = isBusy,
                     onProfileClick = { profile ->
-                        runTask("Profile: $profile") { ShellManager.applyProfile(engineMode, profile) }
+                        runTask(
+                            label = "Profile: $profile",
+                            onDone = {
+                                activeProfile = profile
+                                when (profile) {
+                                    "BALANCED" -> {
+                                        activeAnimScale = "1.0"
+                                        activeResScale = 100
+                                        if (engineMode == EngineMode.ROOT) activeGovernor = "schedutil"
+                                    }
+                                    "GAMING" -> activeAnimScale = "0.5"
+                                    "ULTRA" -> {
+                                        activeAnimScale = "0.0"
+                                        if (engineMode == EngineMode.ROOT) activeGovernor = "performance"
+                                    }
+                                }
+                            }
+                        ) { ShellManager.applyProfile(engineMode, profile) }
                     }
                 )
                 1 -> GamesTab(
@@ -227,16 +254,22 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     }
                 )
                 2 -> TweaksTab(
+                    activeAnimScale = activeAnimScale,
+                    activeResScale = activeResScale,
                     cardDark = cardDark,
                     neonCyan = neonCyan,
                     neonGreen = neonGreen,
                     neonRed = neonRed,
                     isBusy = isBusy,
                     onAnimScale = { scale ->
-                        runTask("Anim Scale $scale") { ShellManager.applyAnimationScale(engineMode, scale) }
+                        runTask("Anim Scale $scale", onDone = { activeAnimScale = scale }) {
+                            ShellManager.applyAnimationScale(engineMode, scale)
+                        }
                     },
                     onResScale = { pct ->
-                        runTask("Resolution $pct%") { ShellManager.applyResolutionScale(engineMode, pct) }
+                        runTask("Resolution $pct%", onDone = { activeResScale = pct }) {
+                            ShellManager.applyResolutionScale(engineMode, pct)
+                        }
                     },
                     onCleanRam = {
                         runTask("RAM & Cache Clean") { ShellManager.cleanRamAndCache(engineMode) }
@@ -247,6 +280,9 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                 )
                 3 -> RootKernelTab(
                     isRoot = engineMode == EngineMode.ROOT,
+                    activeGovernor = activeGovernor,
+                    activeThermalDisabled = activeThermalDisabled,
+                    activeSwappiness = activeSwappiness,
                     cardDark = cardDark,
                     neonCyan = neonCyan,
                     neonGreen = neonGreen,
@@ -254,20 +290,33 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     neonRed = neonRed,
                     isBusy = isBusy,
                     onGovernor = { gov ->
-                        runTask("CPU Governor: $gov") { ShellManager.setCpuGovernor(engineMode, gov) }
+                        runTask("CPU Governor: $gov", onDone = { activeGovernor = gov }) {
+                            ShellManager.setCpuGovernor(engineMode, gov)
+                        }
                     },
                     onThermal = { disable ->
                         val lbl = if (disable) "Disable Thermal" else "Restore Thermal"
-                        runTask(lbl) { ShellManager.setThermalControl(engineMode, disable) }
+                        runTask(lbl, onDone = { activeThermalDisabled = disable }) {
+                            ShellManager.setThermalControl(engineMode, disable)
+                        }
                     },
                     onSwappiness = { sw ->
-                        runTask("Swappiness: $sw") { ShellManager.setSwappiness(engineMode, sw) }
+                        runTask("Swappiness: $sw", onDone = { activeSwappiness = sw }) {
+                            ShellManager.setSwappiness(engineMode, sw)
+                        }
                     },
                     onDropCache = {
                         runTask("Drop Kernel Caches") { ShellManager.dropKernelCaches(engineMode) }
                     },
                     onKernelReset = {
-                        runTask("Kernel Stock Reset") { ShellManager.resetKernelStock(engineMode) }
+                        runTask(
+                            label = "Kernel Stock Reset",
+                            onDone = {
+                                activeGovernor = "schedutil"
+                                activeThermalDisabled = false
+                                activeSwappiness = 60
+                            }
+                        ) { ShellManager.resetKernelStock(engineMode) }
                     }
                 )
             }
@@ -367,6 +416,7 @@ fun DashboardTab(
     engineMode: EngineMode,
     telemetry: SystemTelemetry,
     isHudVisible: Boolean,
+    activeProfile: String?,
     onToggleHudHideShow: () -> Unit,
     cardDark: Color,
     neonCyan: Color,
@@ -476,9 +526,9 @@ fun DashboardTab(
     ) {
         Text("QUICK PERFORMANCE PROFILES", color = neonCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("BALANCED", Color.Gray, !isBusy, Modifier.weight(1f)) { onProfileClick("BALANCED") }
-            ActionChip("GAMING", neonCyan, !isBusy, Modifier.weight(1f)) { onProfileClick("GAMING") }
-            ActionChip("ULTRA", neonGreen, !isBusy, Modifier.weight(1f)) { onProfileClick("ULTRA") }
+            ActionChip("BALANCED", Color.LightGray, !isBusy, activeProfile == "BALANCED", Modifier.weight(1f)) { onProfileClick("BALANCED") }
+            ActionChip("GAMING", neonCyan, !isBusy, activeProfile == "GAMING", Modifier.weight(1f)) { onProfileClick("GAMING") }
+            ActionChip("ULTRA", neonGreen, !isBusy, activeProfile == "ULTRA", Modifier.weight(1f)) { onProfileClick("ULTRA") }
         }
     }
 
@@ -500,6 +550,9 @@ fun DashboardTab(
 @Composable
 fun RootKernelTab(
     isRoot: Boolean,
+    activeGovernor: String?,
+    activeThermalDisabled: Boolean?,
+    activeSwappiness: Int?,
     cardDark: Color,
     neonCyan: Color,
     neonGreen: Color,
@@ -533,24 +586,24 @@ fun RootKernelTab(
 
     TweakCard("CPU GOVERNOR TUNER", "All CPU cores ki scaling policy control karo.", cardDark, neonRed) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("SCHEDUTIL", neonCyan, enabled, Modifier.weight(1f)) { onGovernor("schedutil") }
-            ActionChip("PERFORM", neonRed, enabled, Modifier.weight(1f)) { onGovernor("performance") }
-            ActionChip("POWERSAVE", neonGreen, enabled, Modifier.weight(1f)) { onGovernor("powersave") }
+            ActionChip("SCHEDUTIL", neonCyan, enabled, activeGovernor == "schedutil", Modifier.weight(1f)) { onGovernor("schedutil") }
+            ActionChip("PERFORM", neonRed, enabled, activeGovernor == "performance", Modifier.weight(1f)) { onGovernor("performance") }
+            ActionChip("POWERSAVE", neonGreen, enabled, activeGovernor == "powersave", Modifier.weight(1f)) { onGovernor("powersave") }
         }
     }
 
     TweakCard("THERMAL THROTTLING CONTROL", "Gaming mein frame drops rokne ke liye thermal pause karo. Overheat hone par restore zaroor karein.", cardDark, neonAmber) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("DISABLE THERMAL", neonRed, enabled, Modifier.weight(1f)) { onThermal(true) }
-            ActionChip("RESTORE SAFE", neonGreen, enabled, Modifier.weight(1f)) { onThermal(false) }
+            ActionChip("DISABLE", neonRed, enabled, activeThermalDisabled == true, Modifier.weight(1f)) { onThermal(true) }
+            ActionChip("RESTORE", neonGreen, enabled, activeThermalDisabled == false, Modifier.weight(1f)) { onThermal(false) }
         }
     }
 
     TweakCard("KERNEL RAM & ZRAM (SWAPPINESS)", "Kam swappiness = direct RAM speed, zyada = heavy multitasking.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("10 GAMING", neonGreen, enabled, Modifier.weight(1f)) { onSwappiness(10) }
-            ActionChip("60 STOCK", Color.Gray, enabled, Modifier.weight(1f)) { onSwappiness(60) }
-            ActionChip("100 ZRAM", neonCyan, enabled, Modifier.weight(1f)) { onSwappiness(100) }
+            ActionChip("10 GAMING", neonGreen, enabled, activeSwappiness == 10, Modifier.weight(1f)) { onSwappiness(10) }
+            ActionChip("60 STOCK", Color.LightGray, enabled, activeSwappiness == 60, Modifier.weight(1f)) { onSwappiness(60) }
+            ActionChip("100 ZRAM", neonCyan, enabled, activeSwappiness == 100, Modifier.weight(1f)) { onSwappiness(100) }
         }
         Spacer(modifier = Modifier.height(4.dp))
         Button(
@@ -577,6 +630,8 @@ fun RootKernelTab(
 
 @Composable
 fun TweaksTab(
+    activeAnimScale: String?,
+    activeResScale: Int?,
     cardDark: Color,
     neonCyan: Color,
     neonGreen: Color,
@@ -591,17 +646,17 @@ fun TweaksTab(
 
     TweakCard("UI ANIMATION SPEED", "System transitions ko fast aur snappy banao.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("1.0x STOCK", Color.Gray, !isBusy, Modifier.weight(1f)) { onAnimScale("1.0") }
-            ActionChip("0.5x FAST", neonCyan, !isBusy, Modifier.weight(1f)) { onAnimScale("0.5") }
-            ActionChip("0.0x OFF", neonGreen, !isBusy, Modifier.weight(1f)) { onAnimScale("0.0") }
+            ActionChip("1.0x", Color.LightGray, !isBusy, activeAnimScale == "1.0", Modifier.weight(1f)) { onAnimScale("1.0") }
+            ActionChip("0.5x", neonCyan, !isBusy, activeAnimScale == "0.5", Modifier.weight(1f)) { onAnimScale("0.5") }
+            ActionChip("0.0x", neonGreen, !isBusy, activeAnimScale == "0.0", Modifier.weight(1f)) { onAnimScale("0.0") }
         }
     }
 
     TweakCard("RESOLUTION SCALER (FPS BOOST)", "GPU load kam karke stable FPS pao. Kabhi bhi Stock reset karo.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("75% MAX FPS", neonGreen, !isBusy, Modifier.weight(1f)) { onResScale(75) }
-            ActionChip("85% BAL", neonCyan, !isBusy, Modifier.weight(1f)) { onResScale(85) }
-            ActionChip("RESET 100%", neonRed, !isBusy, Modifier.weight(1f)) { onResScale(100) }
+            ActionChip("75% FPS", neonGreen, !isBusy, activeResScale == 75, Modifier.weight(1f)) { onResScale(75) }
+            ActionChip("85% BAL", neonCyan, !isBusy, activeResScale == 85, Modifier.weight(1f)) { onResScale(85) }
+            ActionChip("100%", neonRed, !isBusy, activeResScale == 100, Modifier.weight(1f)) { onResScale(100) }
         }
     }
 
@@ -659,17 +714,37 @@ fun TweakCard(title: String, desc: String, cardColor: Color, accent: Color, cont
 }
 
 @Composable
-fun ActionChip(text: String, color: Color, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ActionChip(
+    text: String,
+    color: Color,
+    enabled: Boolean,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val alpha = if (enabled) 1f else 0.35f
+    val bgColor = if (selected) color.copy(alpha = 0.95f * alpha) else color.copy(alpha = 0.12f * alpha)
+    val borderColor = if (selected) color.copy(alpha = alpha) else color.copy(alpha = 0.55f * alpha)
+    val txtColor = if (selected) {
+        if (color == Color(0xFFFF1744)) Color.White else Color.Black
+    } else {
+        color.copy(alpha = alpha)
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .background(color.copy(alpha = 0.15f * alpha), RoundedCornerShape(10.dp))
-            .border(1.dp, color.copy(alpha = 0.7f * alpha), RoundedCornerShape(10.dp))
+            .background(bgColor, RoundedCornerShape(10.dp))
+            .border(1.5.dp, borderColor, RoundedCornerShape(10.dp))
             .clickable(enabled = enabled) { onClick() }
-            .padding(vertical = 10.dp)
+            .padding(vertical = 10.dp, horizontal = 4.dp)
     ) {
-        Text(text, color = color.copy(alpha = alpha), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = if (selected) "✓ $text" else text,
+            color = txtColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
     }
 }
 
