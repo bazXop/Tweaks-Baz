@@ -60,7 +60,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var engineMode by remember { mutableStateOf(EngineMode.NONE) }
     var telemetry by remember { mutableStateOf(ShellManager.getTelemetry(context)) }
-    var consoleLog by remember { mutableStateOf("Tweaks Baz Engine v2.0 Ready.") }
+    var consoleLog by remember { mutableStateOf("Tweaks Baz Engine v3.0 Ready.") }
     var isBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(refreshTrigger) {
@@ -100,23 +100,12 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     .fillMaxWidth()
                     .background(Color(0xFF0A0D12))
                     .navigationBarsPadding()
-                    .padding(vertical = 10.dp, horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(vertical = 10.dp, horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                NavTabButton(
-                    label = "DASHBOARD",
-                    selected = selectedTab == 0,
-                    accent = neonCyan,
-                    modifier = Modifier.weight(1f),
-                    onClick = { selectedTab = 0 }
-                )
-                NavTabButton(
-                    label = "TWEAKS",
-                    selected = selectedTab == 1,
-                    accent = neonGreen,
-                    modifier = Modifier.weight(1f),
-                    onClick = { selectedTab = 1 }
-                )
+                NavTabButton("DASHBOARD", selectedTab == 0, neonCyan, Modifier.weight(1f)) { selectedTab = 0 }
+                NavTabButton("TWEAKS", selectedTab == 1, neonGreen, Modifier.weight(1f)) { selectedTab = 1 }
+                NavTabButton("ROOT", selectedTab == 2, neonRed, Modifier.weight(1f)) { selectedTab = 2 }
             }
         }
     ) { innerPadding ->
@@ -144,7 +133,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                         letterSpacing = 1.5.sp
                     )
                     Text(
-                        text = "Dual-Engine Suite • Phase 2",
+                        text = "Dual-Engine Suite • Phase 3",
                         color = Color.Gray,
                         fontSize = 11.sp
                     )
@@ -158,8 +147,8 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                 }
             }
 
-            if (selectedTab == 0) {
-                DashboardTab(
+            when (selectedTab) {
+                0 -> DashboardTab(
                     engineMode = engineMode,
                     telemetry = telemetry,
                     cardDark = cardDark,
@@ -172,8 +161,7 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                         runTask("Profile: $profile") { ShellManager.applyProfile(engineMode, profile) }
                     }
                 )
-            } else {
-                TweaksTab(
+                1 -> TweaksTab(
                     cardDark = cardDark,
                     neonCyan = neonCyan,
                     neonGreen = neonGreen,
@@ -190,6 +178,31 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     },
                     onCompilePkg = { pkg ->
                         runTask("DEX Compile: $pkg") { ShellManager.compilePackageSpeed(engineMode, pkg) }
+                    }
+                )
+                2 -> RootKernelTab(
+                    isRoot = engineMode == EngineMode.ROOT,
+                    cardDark = cardDark,
+                    neonCyan = neonCyan,
+                    neonGreen = neonGreen,
+                    neonAmber = neonAmber,
+                    neonRed = neonRed,
+                    isBusy = isBusy,
+                    onGovernor = { gov ->
+                        runTask("CPU Governor: $gov") { ShellManager.setCpuGovernor(engineMode, gov) }
+                    },
+                    onThermal = { disable ->
+                        val lbl = if (disable) "Disable Thermal" else "Restore Thermal"
+                        runTask(lbl) { ShellManager.setThermalControl(engineMode, disable) }
+                    },
+                    onSwappiness = { sw ->
+                        runTask("Swappiness: $sw") { ShellManager.setSwappiness(engineMode, sw) }
+                    },
+                    onDropCache = {
+                        runTask("Drop Kernel Caches") { ShellManager.dropKernelCaches(engineMode) }
+                    },
+                    onKernelReset = {
+                        runTask("Kernel Stock Reset") { ShellManager.resetKernelStock(engineMode) }
                     }
                 )
             }
@@ -218,6 +231,88 @@ fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+fun RootKernelTab(
+    isRoot: Boolean,
+    cardDark: Color,
+    neonCyan: Color,
+    neonGreen: Color,
+    neonAmber: Color,
+    neonRed: Color,
+    isBusy: Boolean,
+    onGovernor: (String) -> Unit,
+    onThermal: (Boolean) -> Unit,
+    onSwappiness: (Int) -> Unit,
+    onDropCache: () -> Unit,
+    onKernelReset: () -> Unit
+) {
+    if (!isRoot) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(neonRed.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
+                .border(1.dp, neonRed, RoundedCornerShape(14.dp))
+                .padding(14.dp)
+        ) {
+            Text(
+                text = "ROOT ACCESS REQUIRED: Kernel tweaks sirf KernelSU / Magisk root mode mein kaam karte hain.",
+                color = neonRed,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+
+    val enabled = isRoot && !isBusy
+
+    // CPU Governor
+    TweakCard("CPU GOVERNOR TUNER", "All CPU cores ki scaling policy control karo.", cardDark, neonRed) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("SCHEDUTIL", neonCyan, enabled, Modifier.weight(1f)) { onGovernor("schedutil") }
+            ActionChip("PERFORM", neonRed, enabled, Modifier.weight(1f)) { onGovernor("performance") }
+            ActionChip("POWERSAVE", neonGreen, enabled, Modifier.weight(1f)) { onGovernor("powersave") }
+        }
+    }
+
+    // Thermal Control
+    TweakCard("THERMAL THROTTLING CONTROL", "Gaming mein frame drops rokne ke liye thermal pause karo. Overheat hone par restore zaroor karein.", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("DISABLE THERMAL", neonRed, enabled, Modifier.weight(1f)) { onThermal(true) }
+            ActionChip("RESTORE SAFE", neonGreen, enabled, Modifier.weight(1f)) { onThermal(false) }
+        }
+    }
+
+    // Kernel RAM & ZRAM
+    TweakCard("KERNEL RAM & ZRAM (SWAPPINESS)", "Kam swappiness = direct RAM speed, zyada = heavy multitasking.", cardDark, neonCyan) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("10 GAMING", neonGreen, enabled, Modifier.weight(1f)) { onSwappiness(10) }
+            ActionChip("60 STOCK", Color.Gray, enabled, Modifier.weight(1f)) { onSwappiness(60) }
+            ActionChip("100 ZRAM", neonCyan, enabled, Modifier.weight(1f)) { onSwappiness(100) }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Button(
+            onClick = onDropCache,
+            enabled = enabled,
+            colors = ButtonDefaults.buttonColors(containerColor = neonCyan),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("DROP KERNEL CACHES (FREE RAM)", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+    }
+
+    // One-Tap Stock Kernel Reset
+    Button(
+        onClick = onKernelReset,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = neonRed),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("ONE-TAP KERNEL STOCK RESET", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
     }
 }
 
@@ -285,7 +380,6 @@ fun DashboardTab(
         )
     }
 
-    // Quick Profiles
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -301,7 +395,6 @@ fun DashboardTab(
         }
     }
 
-    // Hardware Info
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -331,7 +424,6 @@ fun TweaksTab(
 ) {
     var targetPkg by remember { mutableStateOf("com.pubg.imobile") }
 
-    // Animation Speed
     TweakCard("UI ANIMATION SPEED", "System transitions ko fast aur snappy banao.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChip("1.0x STOCK", Color.Gray, !isBusy, Modifier.weight(1f)) { onAnimScale("1.0") }
@@ -340,7 +432,6 @@ fun TweaksTab(
         }
     }
 
-    // Resolution Downscaler
     TweakCard("RESOLUTION SCALER (FPS BOOST)", "GPU load kam karke stable FPS pao. Kabhi bhi Stock reset karo.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChip("75% MAX FPS", neonGreen, !isBusy, Modifier.weight(1f)) { onResScale(75) }
@@ -349,7 +440,6 @@ fun TweaksTab(
         }
     }
 
-    // RAM & Cache Cleaner
     TweakCard("DEEP RAM & CACHE CLEANER", "Background apps stop aur system junk cache clear karo.", cardDark, neonGreen) {
         Button(
             onClick = onCleanRam,
@@ -362,7 +452,6 @@ fun TweaksTab(
         }
     }
 
-    // DEX Compiler
     TweakCard("DEX GAME COMPILER (SPEED MODE)", "Target app/game ko native speed mode mein compile karo (lag fix).", cardDark, neonCyan) {
         OutlinedTextField(
             value = targetPkg,
@@ -406,15 +495,16 @@ fun TweakCard(title: String, desc: String, cardColor: Color, accent: Color, cont
 
 @Composable
 fun ActionChip(text: String, color: Color, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val alpha = if (enabled) 1f else 0.35f
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .background(color.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
-            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.15f * alpha), RoundedCornerShape(10.dp))
+            .border(1.dp, color.copy(alpha = 0.7f * alpha), RoundedCornerShape(10.dp))
             .clickable(enabled = enabled) { onClick() }
             .padding(vertical = 10.dp)
     ) {
-        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = color.copy(alpha = alpha), fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -428,7 +518,7 @@ fun NavTabButton(label: String, selected: Boolean, accent: Color, modifier: Modi
             .clickable { onClick() }
             .padding(vertical = 10.dp)
     ) {
-        Text(label, color = if (selected) accent else Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+        Text(label, color = if (selected) accent else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 

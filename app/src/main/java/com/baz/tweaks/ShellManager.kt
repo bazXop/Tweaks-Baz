@@ -106,6 +106,7 @@ object ShellManager {
         }
     }
 
+    // --- PHASE 2: DUAL-ENGINE TWEAKS ---
     fun applyAnimationScale(mode: EngineMode, scale: String): String {
         val cmd = "settings put global window_animation_scale $scale && " +
                   "settings put global transition_animation_scale $scale && " +
@@ -143,18 +144,69 @@ object ShellManager {
         return when (profile) {
             "BALANCED" -> {
                 executeCommand(mode, "wm size reset && settings put global window_animation_scale 1.0 && settings put global transition_animation_scale 1.0 && settings put global animator_duration_scale 1.0")
+                if (mode == EngineMode.ROOT) setCpuGovernor(mode, "schedutil")
                 "Balanced (Stock) Profile Applied"
             }
             "GAMING" -> {
                 executeCommand(mode, "settings put global window_animation_scale 0.5 && settings put global transition_animation_scale 0.5 && settings put global animator_duration_scale 0.5 && am kill-all && pm trim-caches 1024M")
-                "Gaming Boost Profile Applied (0.5x Anim + RAM/Cache Clean)"
+                "Gaming Boost Profile Applied"
             }
             "ULTRA" -> {
                 executeCommand(mode, "settings put global window_animation_scale 0.0 && settings put global transition_animation_scale 0.0 && settings put global animator_duration_scale 0.0 && am kill-all && pm trim-caches 2048M")
-                "Ultra Performance Applied (0x Anim + Deep Clean)"
+                if (mode == EngineMode.ROOT) {
+                    setCpuGovernor(mode, "performance")
+                    dropKernelCaches(mode)
+                }
+                "Ultra Performance Applied"
             }
             else -> "Unknown Profile"
         }
+    }
+
+    // --- PHASE 3: DEEP ROOT / KERNEL ENGINE ---
+    fun setCpuGovernor(mode: EngineMode, governor: String): String {
+        if (mode != EngineMode.ROOT) return "Root access required!"
+        val cmd = """
+            for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                chmod 644 "${'$'}gov" 2>/dev/null
+                echo "$governor" > "${'$'}gov" 2>/dev/null
+            done
+            cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
+        """.trimIndent()
+        val out = executeCommand(mode, cmd)
+        return "CPU Governor set -> $out"
+    }
+
+    fun setThermalControl(mode: EngineMode, disable: Boolean): String {
+        if (mode != EngineMode.ROOT) return "Root access required!"
+        val action = if (disable) "stop" else "start"
+        val cmd = """
+            for svc in thermal-engine mi_thermald thermal_core vendor.thermal-hal-2-0 vendor.thermal-hal oplus_thermal thermalloadalgod thermal_manager; do
+                $action "${'$'}svc" 2>/dev/null
+            done
+            echo "Thermal services ${action}ped"
+        """.trimIndent()
+        return executeCommand(mode, cmd)
+    }
+
+    fun setSwappiness(mode: EngineMode, value: Int): String {
+        if (mode != EngineMode.ROOT) return "Root access required!"
+        val cmd = "sysctl -w vm.swappiness=$value || echo $value > /proc/sys/vm/swappiness"
+        return executeCommand(mode, cmd)
+    }
+
+    fun dropKernelCaches(mode: EngineMode): String {
+        if (mode != EngineMode.ROOT) return "Root access required!"
+        val cmd = "sync && echo 3 > /proc/sys/vm/drop_caches && echo 'Kernel page/dentry/inode caches dropped'"
+        return executeCommand(mode, cmd)
+    }
+
+    fun resetKernelStock(mode: EngineMode): String {
+        if (mode != EngineMode.ROOT) return "Root access required!"
+        setCpuGovernor(mode, "schedutil")
+        setThermalControl(mode, false)
+        setSwappiness(mode, 60)
+        return "Kernel Reset Complete: Governor=schedutil, Thermal=ON, Swappiness=60"
     }
 
     fun getTelemetry(context: Context): SystemTelemetry {
