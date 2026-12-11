@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +42,7 @@ class MainActivity : ComponentActivity() {
         Shizuku.addRequestPermissionResultListener(shizukuListener)
 
         setContent {
-            TweaksBazDashboard(refreshTrigger = refreshTrigger, onManualRefresh = { refreshTrigger++ })
+            TweaksBazApp(refreshTrigger = refreshTrigger, onManualRefresh = { refreshTrigger++ })
         }
     }
 
@@ -52,14 +53,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun TweaksBazDashboard(refreshTrigger: Int, onManualRefresh: () -> Unit) {
+fun TweaksBazApp(refreshTrigger: Int, onManualRefresh: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var selectedTab by remember { mutableIntStateOf(0) }
     var engineMode by remember { mutableStateOf(EngineMode.NONE) }
     var telemetry by remember { mutableStateOf(ShellManager.getTelemetry(context)) }
-    var consoleOutput by remember { mutableStateOf("Tap 'Test Engine' to verify shell connection...") }
-    var isTesting by remember { mutableStateOf(false) }
+    var consoleLog by remember { mutableStateOf("Tweaks Baz Engine v2.0 Ready.") }
+    var isBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(refreshTrigger) {
         engineMode = withContext(Dispatchers.IO) { ShellManager.detectMode() }
@@ -72,6 +74,17 @@ fun TweaksBazDashboard(refreshTrigger: Int, onManualRefresh: () -> Unit) {
         }
     }
 
+    fun runTask(label: String, task: () -> String) {
+        if (isBusy) return
+        isBusy = true
+        consoleLog = "Running: $label..."
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { task() }
+            consoleLog = "[$label]\n$result"
+            isBusy = false
+        }
+    }
+
     val bgBlack = Color(0xFF000000)
     val cardDark = Color(0xFF101318)
     val neonCyan = Color(0xFF00E5FF)
@@ -79,25 +92,44 @@ fun TweaksBazDashboard(refreshTrigger: Int, onManualRefresh: () -> Unit) {
     val neonAmber = Color(0xFFFFAB00)
     val neonRed = Color(0xFFFF1744)
 
-    val (statusText, statusColor) = when (engineMode) {
-        EngineMode.ROOT -> "ROOT ENGINE ACTIVE" to neonGreen
-        EngineMode.SHIZUKU -> "SHIZUKU ENGINE ACTIVE" to neonCyan
-        EngineMode.SHIZUKU_NO_PERM -> "SHIZUKU: PERMISSION NEEDED" to neonAmber
-        EngineMode.NONE -> "NO ROOT / SHIZUKU DETECTED" to neonRed
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = bgBlack
-    ) {
+    Scaffold(
+        containerColor = bgBlack,
+        bottomBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF0A0D12))
+                    .navigationBarsPadding()
+                    .padding(vertical = 10.dp, horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                NavTabButton(
+                    label = "DASHBOARD",
+                    selected = selectedTab == 0,
+                    accent = neonCyan,
+                    modifier = Modifier.weight(1f),
+                    onClick = { selectedTab = 0 }
+                )
+                NavTabButton(
+                    label = "TWEAKS",
+                    selected = selectedTab == 1,
+                    accent = neonGreen,
+                    modifier = Modifier.weight(1f),
+                    onClick = { selectedTab = 1 }
+                )
+            }
+        }
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .statusBarsPadding(),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Top Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -107,156 +139,80 @@ fun TweaksBazDashboard(refreshTrigger: Int, onManualRefresh: () -> Unit) {
                     Text(
                         text = "TWEAKS BAZ",
                         color = Color.White,
-                        fontSize = 24.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.5.sp
                     )
                     Text(
-                        text = "Dual-Engine Performance Suite • v1.0",
+                        text = "Dual-Engine Suite • Phase 2",
                         color = Color.Gray,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     )
                 }
                 OutlinedButton(
                     onClick = onManualRefresh,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text("REFRESH", color = neonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(cardDark, RoundedCornerShape(14.dp))
-                    .border(1.dp, statusColor.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                    .padding(16.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .background(statusColor, RoundedCornerShape(50))
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = statusText,
-                            color = statusColor,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
+            if (selectedTab == 0) {
+                DashboardTab(
+                    engineMode = engineMode,
+                    telemetry = telemetry,
+                    cardDark = cardDark,
+                    neonCyan = neonCyan,
+                    neonGreen = neonGreen,
+                    neonAmber = neonAmber,
+                    neonRed = neonRed,
+                    isBusy = isBusy,
+                    onProfileClick = { profile ->
+                        runTask("Profile: $profile") { ShellManager.applyProfile(engineMode, profile) }
                     }
-
-                    if (engineMode == EngineMode.SHIZUKU_NO_PERM) {
-                        Button(
-                            onClick = {
-                                try {
-                                    Shizuku.requestPermission(1001)
-                                } catch (_: Exception) {}
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("GRANT SHIZUKU PERMISSION", color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StatCard(
-                    title = "BATTERY TEMP",
-                    value = "${telemetry.batteryTempC}°C",
-                    subValue = "Charge: ${telemetry.batteryPercent}%",
-                    accent = if (telemetry.batteryTempC >= 42f) neonRed else neonGreen,
-                    cardColor = cardDark,
-                    modifier = Modifier.weight(1f)
                 )
-
-                val ramPct = if (telemetry.ramTotalMb > 0) {
-                    (telemetry.ramUsedMb * 100 / telemetry.ramTotalMb).toInt()
-                } else 0
-
-                StatCard(
-                    title = "RAM USAGE",
-                    value = "$ramPct%",
-                    subValue = "${telemetry.ramUsedMb} / ${telemetry.ramTotalMb} MB",
-                    accent = neonCyan,
-                    cardColor = cardDark,
-                    modifier = Modifier.weight(1f)
+            } else {
+                TweaksTab(
+                    cardDark = cardDark,
+                    neonCyan = neonCyan,
+                    neonGreen = neonGreen,
+                    neonRed = neonRed,
+                    isBusy = isBusy,
+                    onAnimScale = { scale ->
+                        runTask("Anim Scale $scale") { ShellManager.applyAnimationScale(engineMode, scale) }
+                    },
+                    onResScale = { pct ->
+                        runTask("Resolution $pct%") { ShellManager.applyResolutionScale(engineMode, pct) }
+                    },
+                    onCleanRam = {
+                        runTask("RAM & Cache Clean") { ShellManager.cleanRamAndCache(engineMode) }
+                    },
+                    onCompilePkg = { pkg ->
+                        runTask("DEX Compile: $pkg") { ShellManager.compilePackageSpeed(engineMode, pkg) }
+                    }
                 )
             }
 
+            // Shared Live Console
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(cardDark, RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("DEVICE HARDWARE", color = neonCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(2.dp))
-                SpecRow("Device", telemetry.deviceModel)
-                SpecRow("Chipset", telemetry.hardware)
-                SpecRow("OS", telemetry.androidVersion)
-                SpecRow("Kernel", telemetry.kernelVersion)
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(cardDark, RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("ENGINE CONSOLE", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Button(
-                        onClick = {
-                            isTesting = true
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    ShellManager.runDiagnostic(engineMode)
-                                }
-                                consoleOutput = res
-                                isTesting = false
-                            }
-                        },
-                        enabled = !isTesting,
-                        colors = ButtonDefaults.buttonColors(containerColor = neonCyan),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (isTesting) "TESTING..." else "TEST ENGINE",
-                            color = Color.Black,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-
+                Text("LIVE ENGINE LOG", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFF06080A), RoundedCornerShape(8.dp))
-                        .padding(12.dp)
+                        .padding(10.dp)
                 ) {
                     Text(
-                        text = consoleOutput,
+                        text = consoleLog,
                         color = neonGreen,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
@@ -266,32 +222,231 @@ fun TweaksBazDashboard(refreshTrigger: Int, onManualRefresh: () -> Unit) {
 }
 
 @Composable
-fun StatCard(
-    title: String,
-    value: String,
-    subValue: String,
-    accent: Color,
-    cardColor: Color,
-    modifier: Modifier = Modifier
+fun DashboardTab(
+    engineMode: EngineMode,
+    telemetry: SystemTelemetry,
+    cardDark: Color,
+    neonCyan: Color,
+    neonGreen: Color,
+    neonAmber: Color,
+    neonRed: Color,
+    isBusy: Boolean,
+    onProfileClick: (String) -> Unit
 ) {
+    val (statusText, statusColor) = when (engineMode) {
+        EngineMode.ROOT -> "ROOT ENGINE ACTIVE" to neonGreen
+        EngineMode.SHIZUKU -> "SHIZUKU ENGINE ACTIVE" to neonCyan
+        EngineMode.SHIZUKU_NO_PERM -> "SHIZUKU: PERMISSION NEEDED" to neonAmber
+        EngineMode.NONE -> "NO ROOT / SHIZUKU DETECTED" to neonRed
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cardDark, RoundedCornerShape(14.dp))
+            .border(1.dp, statusColor.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.size(10.dp).background(statusColor, RoundedCornerShape(50)))
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(statusText, color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            if (engineMode == EngineMode.SHIZUKU_NO_PERM) {
+                Button(
+                    onClick = { try { Shizuku.requestPermission(1001) } catch (_: Exception) {} },
+                    colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("GRANT SHIZUKU PERMISSION", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatCard(
+            title = "BATTERY TEMP",
+            value = "${telemetry.batteryTempC}°C",
+            subValue = "Charge: ${telemetry.batteryPercent}%",
+            accent = if (telemetry.batteryTempC >= 42f) neonRed else neonGreen,
+            cardColor = cardDark,
+            modifier = Modifier.weight(1f)
+        )
+        val ramPct = if (telemetry.ramTotalMb > 0) (telemetry.ramUsedMb * 100 / telemetry.ramTotalMb).toInt() else 0
+        StatCard(
+            title = "RAM USAGE",
+            value = "$ramPct%",
+            subValue = "${telemetry.ramUsedMb} / ${telemetry.ramTotalMb} MB",
+            accent = neonCyan,
+            cardColor = cardDark,
+            modifier = Modifier.weight(1f)
+        )
+    }
+
+    // Quick Profiles
     Column(
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cardDark, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("QUICK PERFORMANCE PROFILES", color = neonCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("BALANCED", Color.Gray, !isBusy, Modifier.weight(1f)) { onProfileClick("BALANCED") }
+            ActionChip("GAMING", neonCyan, !isBusy, Modifier.weight(1f)) { onProfileClick("GAMING") }
+            ActionChip("ULTRA", neonGreen, !isBusy, Modifier.weight(1f)) { onProfileClick("ULTRA") }
+        }
+    }
+
+    // Hardware Info
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cardDark, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text("DEVICE HARDWARE", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        SpecRow("Device", telemetry.deviceModel)
+        SpecRow("Chipset", telemetry.hardware)
+        SpecRow("OS", telemetry.androidVersion)
+        SpecRow("Kernel", telemetry.kernelVersion)
+    }
+}
+
+@Composable
+fun TweaksTab(
+    cardDark: Color,
+    neonCyan: Color,
+    neonGreen: Color,
+    neonRed: Color,
+    isBusy: Boolean,
+    onAnimScale: (String) -> Unit,
+    onResScale: (Int) -> Unit,
+    onCleanRam: () -> Unit,
+    onCompilePkg: (String) -> Unit
+) {
+    var targetPkg by remember { mutableStateOf("com.pubg.imobile") }
+
+    // Animation Speed
+    TweakCard("UI ANIMATION SPEED", "System transitions ko fast aur snappy banao.", cardDark, neonCyan) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("1.0x STOCK", Color.Gray, !isBusy, Modifier.weight(1f)) { onAnimScale("1.0") }
+            ActionChip("0.5x FAST", neonCyan, !isBusy, Modifier.weight(1f)) { onAnimScale("0.5") }
+            ActionChip("0.0x OFF", neonGreen, !isBusy, Modifier.weight(1f)) { onAnimScale("0.0") }
+        }
+    }
+
+    // Resolution Downscaler
+    TweakCard("RESOLUTION SCALER (FPS BOOST)", "GPU load kam karke stable FPS pao. Kabhi bhi Stock reset karo.", cardDark, neonCyan) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("75% MAX FPS", neonGreen, !isBusy, Modifier.weight(1f)) { onResScale(75) }
+            ActionChip("85% BAL", neonCyan, !isBusy, Modifier.weight(1f)) { onResScale(85) }
+            ActionChip("RESET 100%", neonRed, !isBusy, Modifier.weight(1f)) { onResScale(100) }
+        }
+    }
+
+    // RAM & Cache Cleaner
+    TweakCard("DEEP RAM & CACHE CLEANER", "Background apps stop aur system junk cache clear karo.", cardDark, neonGreen) {
+        Button(
+            onClick = onCleanRam,
+            enabled = !isBusy,
+            colors = ButtonDefaults.buttonColors(containerColor = neonGreen),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("CLEAN RAM & CACHE NOW", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+    }
+
+    // DEX Compiler
+    TweakCard("DEX GAME COMPILER (SPEED MODE)", "Target app/game ko native speed mode mein compile karo (lag fix).", cardDark, neonCyan) {
+        OutlinedTextField(
+            value = targetPkg,
+            onValueChange = { targetPkg = it },
+            singleLine = true,
+            label = { Text("Package Name", fontSize = 11.sp) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = neonCyan,
+                unfocusedBorderColor = Color.DarkGray
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(
+            onClick = { onCompilePkg(targetPkg) },
+            enabled = !isBusy,
+            colors = ButtonDefaults.buttonColors(containerColor = neonCyan),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("COMPILE SPEED MODE", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+fun TweakCard(title: String, desc: String, cardColor: Color, accent: Color, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
             .background(cardColor, RoundedCornerShape(14.dp))
             .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(title, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(desc, color = Color.Gray, fontSize = 11.sp)
+        content()
+    }
+}
+
+@Composable
+fun ActionChip(text: String, color: Color, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .background(color.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 10.dp)
+    ) {
+        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun NavTabButton(label: String, selected: Boolean, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .background(if (selected) accent.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(10.dp))
+            .border(1.dp, if (selected) accent else Color.DarkGray, RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(vertical = 10.dp)
+    ) {
+        Text(label, color = if (selected) accent else Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+fun StatCard(title: String, value: String, subValue: String, accent: Color, cardColor: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.background(cardColor, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(title, color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Text(value, color = accent, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Text(value, color = accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         Text(subValue, color = Color.LightGray, fontSize = 11.sp)
     }
 }
 
 @Composable
 fun SpecRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color.Gray, fontSize = 12.sp)
         Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }

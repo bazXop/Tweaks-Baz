@@ -9,6 +9,8 @@ import android.os.BatteryManager
 import android.os.Build
 import com.topjohnwu.superuser.Shell
 import rikka.shizuku.Shizuku
+import java.io.BufferedReader
+import java.io.InputStreamReader
 
 enum class EngineMode {
     ROOT,
@@ -35,7 +37,7 @@ object ShellManager {
         Shell.setDefaultBuilder(
             Shell.Builder.create()
                 .setFlags(Shell.FLAG_REDIRECT_STDERR)
-                .setTimeout(5)
+                .setTimeout(10)
         )
     }
 
@@ -64,20 +66,94 @@ object ShellManager {
         return EngineMode.NONE
     }
 
-    fun runDiagnostic(mode: EngineMode): String {
+    fun executeCommand(mode: EngineMode, command: String): String {
         return when (mode) {
             EngineMode.ROOT -> {
-                val idOut = Shell.cmd("id").exec().out.joinToString("\n")
-                val kernel = Shell.cmd("uname -r").exec().out.joinToString("\n")
-                "ROOT ENGINE OK\nUID: $idOut\nKernel: $kernel"
+                val res = Shell.cmd(command).exec()
+                val out = res.out.joinToString("\n").trim()
+                if (res.isSuccess) {
+                    if (out.isNotEmpty()) out else "OK (Root executed)"
+                } else {
+                    "ERR (Code ${res.code}): $out"
+                }
             }
-            EngineMode.SHIZUKU -> {
-                val uid = try { Shizuku.getUid() } catch (e: Exception) { -1 }
-                val ver = try { Shizuku.getVersion() } catch (e: Exception) { -1 }
-                "SHIZUKU ENGINE OK\nBinder UID: $uid (ADB Shell)\nAPI Version: $ver"
+            EngineMode.SHIZUKU -> executeShizukuCommand(command)
+            EngineMode.SHIZUKU_NO_PERM -> "Error: Shizuku permission grant karo."
+            EngineMode.NONE -> "Error: Root ya Shizuku active nahi hai."
+        }
+    }
+
+    private fun executeShizukuCommand(command: String): String {
+        return try {
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+            val stdout = BufferedReader(InputStreamReader(process.inputStream)).readText().trim()
+            val stderr = BufferedReader(InputStreamReader(process.errorStream)).readText().trim()
+            val exitCode = process.waitFor()
+            if (exitCode == 0) {
+                if (stdout.isNotEmpty()) stdout else "OK (Shizuku executed)"
+            } else {
+                "ERR (Code $exitCode): ${stderr.ifEmpty { stdout }}"
             }
-            EngineMode.SHIZUKU_NO_PERM -> "Shizuku running hai, par permission grant karni baaki hai."
-            EngineMode.NONE -> "Na Root mila, na Shizuku service active hai."
+        } catch (e: Exception) {
+            "Shizuku Exec Error: ${e.message}"
+        }
+    }
+
+    fun applyAnimationScale(mode: EngineMode, scale: String): String {
+        val cmd = "settings put global window_animation_scale $scale && " +
+                  "settings put global transition_animation_scale $scale && " +
+                  "settings put global animator_duration_scale $scale"
+        return executeCommand(mode, cmd)
+    }
+
+    fun cleanRamAndCache(mode: EngineMode): String {
+        val cmd = "am kill-all && pm trim-caches 2048M"
+        return executeCommand(mode, cmd)
+    }
+
+    fun applyResolutionScale(mode: EngineMode, percent: Int): String {
+        if (percent == 100) {
+            return executeCommand(mode, "wm size reset")
+        }
+        val sizeOut = executeCommand(mode, "wm size")
+        val regex = Regex("Physical size:\\s*(\\d+)x(\\d+)")
+        val match = regex.find(sizeOut) ?: return "Could not read screen size:\n$sizeOut"
+        val origW = match.groupValues[1].toInt()
+        val origH = match.groupValues[2].toInt()
+        val newW = (origW * percent / 100) / 2 * 2
+        val newH = (origH * percent / 100) / 2 * 2
+        val res = executeCommand(mode, "wm size ${newW}x${newH}")
+        return "Scaled to ${newW}x${newH} ($percent%)\n$res"
+    }
+
+    fun compilePackageSpeed(mode: EngineMode, packageName: String): String {
+        val cleanPkg = packageName.trim()
+        if (cleanPkg.isEmpty()) return "Package name khali hai!"
+        return executeCommand(mode, "cmd package compile -m speed -f $cleanPkg")
+    }
+
+    fun applyProfile(mode: EngineMode, profile: String): String {
+        return when (profile) {
+            "BALANCED" -> {
+                executeCommand(mode, "wm size reset && settings put global window_animation_scale 1.0 && settings put global transition_animation_scale 1.0 && settings put global animator_duration_scale 1.0")
+                "Balanced (Stock) Profile Applied"
+            }
+            "GAMING" -> {
+                executeCommand(mode, "settings put global window_animation_scale 0.5 && settings put global transition_animation_scale 0.5 && settings put global animator_duration_scale 0.5 && am kill-all && pm trim-caches 1024M")
+                "Gaming Boost Profile Applied (0.5x Anim + RAM/Cache Clean)"
+            }
+            "ULTRA" -> {
+                executeCommand(mode, "settings put global window_animation_scale 0.0 && settings put global transition_animation_scale 0.0 && settings put global animator_duration_scale 0.0 && am kill-all && pm trim-caches 2048M")
+                "Ultra Performance Applied (0x Anim + Deep Clean)"
+            }
+            else -> "Unknown Profile"
         }
     }
 
