@@ -32,6 +32,8 @@ data class SystemTelemetry(
 
 object ShellManager {
 
+    private var useDirectSu = false
+
     init {
         Shell.enableVerboseLogging = false
         Shell.setDefaultBuilder(
@@ -42,16 +44,43 @@ object ShellManager {
     }
 
     fun detectMode(): EngineMode {
-        val isRoot = try {
+        // 1. Clear non-root cached shell so REFRESH re-checks KernelSU
+        try {
+            val cached = Shell.getCachedShell()
+            if (cached != null && !cached.isRoot) {
+                cached.close()
+            }
+        } catch (_: Exception) {}
+
+        // 2. Check libsu Root
+        val libsuRoot = try {
             Shell.getShell().isRoot
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
-        if (isRoot) return EngineMode.ROOT
+        if (libsuRoot) {
+            useDirectSu = false
+            return EngineMode.ROOT
+        }
 
+        // 3. Direct 'su' fallback (for KernelSU / APatch)
+        val directRoot = try {
+            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+            val out = BufferedReader(InputStreamReader(p.inputStream)).readText()
+            p.waitFor()
+            out.contains("uid=0")
+        } catch (_: Exception) {
+            false
+        }
+        if (directRoot) {
+            useDirectSu = true
+            return EngineMode.ROOT
+        }
+
+        // 4. Fallback to Shizuku
         val shizukuRunning = try {
             Shizuku.pingBinder()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
 
@@ -69,17 +98,37 @@ object ShellManager {
     fun executeCommand(mode: EngineMode, command: String): String {
         return when (mode) {
             EngineMode.ROOT -> {
-                val res = Shell.cmd(command).exec()
-                val out = res.out.joinToString("\n").trim()
-                if (res.isSuccess) {
-                    if (out.isNotEmpty()) out else "OK (Root executed)"
+                if (useDirectSu) {
+                    executeDirectSu(command)
                 } else {
-                    "ERR (Code ${res.code}): $out"
+                    val res = Shell.cmd(command).exec()
+                    val out = res.out.joinToString("\n").trim()
+                    if (res.isSuccess) {
+                        if (out.isNotEmpty()) out else "OK (Root executed)"
+                    } else {
+                        "ERR (Code ${res.code}): $out"
+                    }
                 }
             }
             EngineMode.SHIZUKU -> executeShizukuCommand(command)
             EngineMode.SHIZUKU_NO_PERM -> "Error: Shizuku permission grant karo."
             EngineMode.NONE -> "Error: Root ya Shizuku active nahi hai."
+        }
+    }
+
+    private fun executeDirectSu(command: String): String {
+        return try {
+            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
+            val stdout = BufferedReader(InputStreamReader(process.inputStream)).readText().trim()
+            val stderr = BufferedReader(InputStreamReader(process.errorStream)).readText().trim()
+            val exitCode = process.waitFor()
+            if (exitCode == 0) {
+                if (stdout.isNotEmpty()) stdout else "OK (Root executed)"
+            } else {
+                "ERR (Code $exitCode): ${stderr.ifEmpty { stdout }}"
+            }
+        } catch (e: Exception) {
+            "Root Exec Error: ${e.message}"
         }
     }
 
@@ -106,7 +155,6 @@ object ShellManager {
         }
     }
 
-    // --- PHASE 2: DUAL-ENGINE TWEAKS ---
     fun applyAnimationScale(mode: EngineMode, scale: String): String {
         val cmd = "settings put global window_animation_scale $scale && " +
                   "settings put global transition_animation_scale $scale && " +
@@ -163,7 +211,6 @@ object ShellManager {
         }
     }
 
-    // --- PHASE 3: DEEP ROOT / KERNEL ENGINE ---
     fun setCpuGovernor(mode: EngineMode, governor: String): String {
         if (mode != EngineMode.ROOT) return "Root access required!"
         val cmd = """
