@@ -44,10 +44,6 @@ class FloatingHudService : Service() {
     private var executor: ScheduledExecutorService? = null
 
     private var engineMode: EngineMode = EngineMode.NONE
-    private var lastFlipCount: Long = -1L
-    private var lastTimeMs: Long = 0L
-
-    private val parcelRegex = Regex("Parcel\\(\\s*[0-9a-fA-F]+\\s+([0-9a-fA-F]+)")
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,10 +53,10 @@ class FloatingHudService : Service() {
         isHidden = false
         startForegroundNotification()
         setupOverlay()
-        startRealFpsLoop()
+        startRealAppFpsLoop()
     }
 
-    private fun startRealFpsLoop() {
+    private fun startRealAppFpsLoop() {
         executor = Executors.newSingleThreadScheduledExecutor()
         executor?.scheduleAtFixedRate({
             if (!isRunning || isHidden) return@scheduleAtFixedRate
@@ -70,37 +66,60 @@ class FloatingHudService : Service() {
             }
 
             if (engineMode != EngineMode.ROOT && engineMode != EngineMode.SHIZUKU) {
-                updateHudText("NO ENGINE", Color.parseColor("#FF1744"))
+                updateHudText("NO ROOT/SHIZUKU", Color.parseColor("#FF1744"))
                 return@scheduleAtFixedRate
             }
 
-            val output = ShellManager.executeCommand(engineMode, "service call SurfaceFlinger 1013")
-            val match = parcelRegex.find(output)
-            val nowMs = System.currentTimeMillis()
+            val fps = getForegroundAppFps(engineMode)
+            val color = when {
+                fps >= 55 -> Color.parseColor("#00E676") // Neon Green
+                fps >= 35 -> Color.parseColor("#FFAB00") // Amber
+                else -> Color.parseColor("#FF1744")      // Red
+            }
+            updateHudText("$fps FPS", color)
+        }, 0, 1000, TimeUnit.MILLISECONDS)
+    }
 
-            if (match != null) {
-                val currentFlipCount = match.groupValues[1].toLongOrNull(16) ?: -1L
-                if (currentFlipCount >= 0) {
-                    if (lastFlipCount >= 0 && nowMs > lastTimeMs) {
-                        val deltaFrames = currentFlipCount - lastFlipCount
-                        val deltaMs = nowMs - lastTimeMs
-                        val fps = if (deltaFrames >= 0) {
-                            ((deltaFrames * 1000L) / deltaMs).toInt()
-                        } else {
-                            0
-                        }
-                        val color = when {
-                            fps >= 55 -> Color.parseColor("#00E676") // Neon Green
-                            fps >= 35 -> Color.parseColor("#FFAB00") // Amber
-                            else -> Color.parseColor("#FF1744")      // Red
-                        }
-                        updateHudText("$fps FPS", color)
-                    }
-                    lastFlipCount = currentFlipCount
-                    lastTimeMs = nowMs
+    private fun getForegroundAppFps(mode: EngineMode): Int {
+        // 1. Find currently focused app package & its active SurfaceFlinger layer (preferring SurfaceView for games)
+        val script = """
+            PKG=${'$'}(dumpsys window | grep -E 'mCurrentFocus' | tail -n 1 | sed -n 's/.* \([a-zA-Z0-9_.]*\)\/.*/\1/p')
+            if [ -n "${'$'}PKG" ]; then
+                LAYER=${'$'}(dumpsys SurfaceFlinger --list | grep "${'$'}PKG" | grep -i "SurfaceView" | tail -n 1)
+                if [ -z "${'$'}LAYER" ]; then
+                    LAYER=${'$'}(dumpsys SurfaceFlinger --list | grep "${'$'}PKG" | tail -n 1)
+                fi
+                if [ -n "${'$'}LAYER" ]; then
+                    dumpsys SurfaceFlinger --latency "${'$'}LAYER"
+                fi
+            fi
+        """.trimIndent()
+
+        val output = ShellManager.executeCommand(mode, script)
+        val lines = output.lines()
+        if (lines.size < 3) return 0
+
+        val timestamps = ArrayList<Long>(128)
+        for (i in 1 until lines.size) {
+            val parts = lines[i].trim().split(Regex("\\s+"))
+            if (parts.size >= 2) {
+                val presentTime = parts[1].toLongOrNull() ?: continue
+                if (presentTime > 0L && presentTime < Long.MAX_VALUE) {
+                    timestamps.add(presentTime)
                 }
             }
-        }, 0, 1000, TimeUnit.MILLISECONDS)
+        }
+
+        if (timestamps.isEmpty()) return 0
+
+        val nowNs = System.nanoTime()
+        val latestNs = timestamps.maxOrNull() ?: return 0
+
+        // Agar app static hai aur 1.5 sec se koi naya frame render nahi hua
+        if (nowNs - latestNs > 1_500_000_000L) return 0
+
+        val windowStart = latestNs - 1_000_000_000L
+        return timestamps.count { it > windowStart }
     }
 
     private fun updateHudText(text: String, color: Int) {
@@ -121,9 +140,6 @@ class FloatingHudService : Service() {
 
     private fun setHudHidden(hidden: Boolean) {
         isHidden = hidden
-        if (!hidden) {
-            lastFlipCount = -1L
-        }
         hudView?.visibility = if (hidden) View.GONE else View.VISIBLE
         updateNotification()
     }
@@ -143,7 +159,7 @@ class FloatingHudService : Service() {
         val statusText = if (isHidden) "Hidden • Tap to SHOW" else "Visible • Tap to HIDE"
 
         return Notification.Builder(this, channelId)
-            .setContentTitle("FPS MUTTER")
+            .setContentTitle("FPS Meter")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.ic_menu_info_details)
             .setContentIntent(pendingIntent)
@@ -156,7 +172,7 @@ class FloatingHudService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             channelId,
-            "FPS MUTTER Overlay",
+            "FPS Meter Overlay",
             NotificationManager.IMPORTANCE_LOW
         )
         nm.createNotificationChannel(channel)

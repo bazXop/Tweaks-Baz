@@ -419,7 +419,7 @@ fun DashboardTab(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "FPS MUTTER",
+                text = "FPS Meter",
                 color = if (isHudVisible) neonGreen else Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
