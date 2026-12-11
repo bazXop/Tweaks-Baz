@@ -23,6 +23,7 @@ import android.widget.TextView
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 class FloatingHudService : Service() {
 
@@ -44,9 +45,13 @@ class FloatingHudService : Service() {
     private var executor: ScheduledExecutorService? = null
 
     private var engineMode: EngineMode = EngineMode.NONE
+    private var timeStatsEnabled = false
+
+    // Fallback (Android 8-10)
     private var lastFlipCount: Long = -1L
     private var lastTimeMs: Long = 0L
 
+    private val avgFpsRegex = Regex("averageFPS\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)")
     private val parcelRegex = Regex("Parcel\\(([^)]+)\\)")
     private val hexTokenRegex = Regex("\\b[0-9a-fA-F]{8}\\b")
 
@@ -75,42 +80,58 @@ class FloatingHudService : Service() {
                 return@scheduleAtFixedRate
             }
 
-            val output = ShellManager.executeCommand(engineMode, "service call SurfaceFlinger 1013")
-            val nowMs = System.currentTimeMillis()
-            val flipCount = parseFlipCount(output)
+            // Enable SurfaceFlinger timestats once
+            if (!timeStatsEnabled) {
+                ShellManager.executeCommand(engineMode, "dumpsys SurfaceFlinger --timestats -clear -enable")
+                timeStatsEnabled = true
+                return@scheduleAtFixedRate
+            }
 
-            if (flipCount >= 0L) {
-                if (lastFlipCount >= 0L && nowMs > lastTimeMs) {
-                    val deltaFrames = flipCount - lastFlipCount
-                    val deltaMs = nowMs - lastTimeMs
-                    val fps = if (deltaFrames >= 0L) {
-                        ((deltaFrames * 1000L) / deltaMs).toInt().coerceIn(0, 240)
-                    } else {
-                        0
-                    }
-                    val color = when {
-                        fps >= 55 -> Color.parseColor("#00E676") // Neon Green
-                        fps >= 35 -> Color.parseColor("#FFAB00") // Amber
-                        else -> Color.parseColor("#FF1744")      // Red
-                    }
-                    updateHudText("$fps FPS", color)
+            // Method 1: Android 11-17 official SurfaceFlinger timestats
+            val statsOut = ShellManager.executeCommand(
+                engineMode,
+                "dumpsys SurfaceFlinger --timestats -dump -clear | grep -m 1 'averageFPS'"
+            )
+            val fpsMatch = avgFpsRegex.find(statsOut)
+
+            val fps: Int? = if (fpsMatch != null) {
+                fpsMatch.groupValues[1].toFloatOrNull()?.roundToInt()?.coerceIn(0, 240)
+            } else {
+                // Method 2: Fallback for older Android 8-10
+                readFallbackFlipFps(engineMode)
+            }
+
+            if (fps != null) {
+                val color = when {
+                    fps >= 55 -> Color.parseColor("#00E676") // Neon Green
+                    fps >= 35 -> Color.parseColor("#FFAB00") // Amber
+                    else -> Color.parseColor("#FF1744")      // Red
                 }
-                lastFlipCount = flipCount
-                lastTimeMs = nowMs
+                updateHudText("$fps FPS", color)
             }
         }, 0, 1000, TimeUnit.MILLISECONDS)
     }
 
-    private fun parseFlipCount(output: String): Long {
-        val insideParcel = parcelRegex.find(output)?.groupValues?.get(1) ?: return -1L
+    private fun readFallbackFlipFps(mode: EngineMode): Int? {
+        val output = ShellManager.executeCommand(mode, "service call SurfaceFlinger 1013")
+        val nowMs = System.currentTimeMillis()
+        val insideParcel = parcelRegex.find(output)?.groupValues?.get(1) ?: return null
         val tokens = hexTokenRegex.findAll(insideParcel).map { it.value }.toList()
-        if (tokens.isEmpty()) return -1L
-        val targetHex = if (tokens.size >= 2 && tokens[0] == "00000000") {
-            tokens[1]
-        } else {
-            tokens[0]
+        if (tokens.isEmpty()) return null
+        val targetHex = if (tokens.size >= 2 && tokens[0] == "00000000") tokens[1] else tokens[0]
+        val flipCount = targetHex.toLongOrNull(16) ?: return null
+
+        var calculated: Int? = null
+        if (lastFlipCount >= 0L && nowMs > lastTimeMs) {
+            val deltaFrames = flipCount - lastFlipCount
+            val deltaMs = nowMs - lastTimeMs
+            if (deltaFrames >= 0L) {
+                calculated = ((deltaFrames * 1000L) / deltaMs).toInt().coerceIn(0, 240)
+            }
         }
-        return targetHex.toLongOrNull(16) ?: -1L
+        lastFlipCount = flipCount
+        lastTimeMs = nowMs
+        return calculated
     }
 
     private fun updateHudText(text: String, color: Int) {
@@ -132,6 +153,7 @@ class FloatingHudService : Service() {
     private fun setHudHidden(hidden: Boolean) {
         isHidden = hidden
         if (!hidden) {
+            timeStatsEnabled = false
             lastFlipCount = -1L
         }
         hudView?.visibility = if (hidden) View.GONE else View.VISIBLE
