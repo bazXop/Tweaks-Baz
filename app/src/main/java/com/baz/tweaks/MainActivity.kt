@@ -584,26 +584,26 @@ fun RootKernelTab(
 
     val enabled = isRoot && !isBusy
 
-    TweakCard("CPU GOVERNOR TUNER", "All CPU cores ki scaling policy control karo.", cardDark, neonRed) {
+    TweakCard("CPU SPEED MODE", "Processor ki speed aur battery control karo.", cardDark, neonRed) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("SCHEDUTIL", neonCyan, enabled, activeGovernor == "schedutil", Modifier.weight(1f)) { onGovernor("schedutil") }
-            ActionChip("PERFORM", neonRed, enabled, activeGovernor == "performance", Modifier.weight(1f)) { onGovernor("performance") }
-            ActionChip("POWERSAVE", neonGreen, enabled, activeGovernor == "powersave", Modifier.weight(1f)) { onGovernor("powersave") }
+            ActionChip("NORMAL", neonCyan, enabled, activeGovernor == "schedutil", Modifier.weight(1f)) { onGovernor("schedutil") }
+            ActionChip("MAX SPEED", neonRed, enabled, activeGovernor == "performance", Modifier.weight(1f)) { onGovernor("performance") }
+            ActionChip("BATTERY", neonGreen, enabled, activeGovernor == "powersave", Modifier.weight(1f)) { onGovernor("powersave") }
         }
     }
 
-    TweakCard("THERMAL THROTTLING CONTROL", "Gaming mein frame drops rokne ke liye thermal pause karo. Overheat hone par restore zaroor karein.", cardDark, neonAmber) {
+    TweakCard("HEATING LIMIT (LAG FIX)", "Garam hone par jo FPS drop hota hai use roko. Gaming ke baad ON kar dein.", cardDark, neonAmber) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("DISABLE", neonRed, enabled, activeThermalDisabled == true, Modifier.weight(1f)) { onThermal(true) }
-            ActionChip("RESTORE", neonGreen, enabled, activeThermalDisabled == false, Modifier.weight(1f)) { onThermal(false) }
+            ActionChip("OFF (NO LAG)", neonRed, enabled, activeThermalDisabled == true, Modifier.weight(1f)) { onThermal(true) }
+            ActionChip("ON (SAFE)", neonGreen, enabled, activeThermalDisabled == false, Modifier.weight(1f)) { onThermal(false) }
         }
     }
 
-    TweakCard("KERNEL RAM & ZRAM (SWAPPINESS)", "Kam swappiness = direct RAM speed, zyada = heavy multitasking.", cardDark, neonCyan) {
+    TweakCard("RAM PERFORMANCE MODE", "Gaming ke liye Fast Game ya zyada apps ke liye Multi-App chuno.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionChip("10 GAMING", neonGreen, enabled, activeSwappiness == 10, Modifier.weight(1f)) { onSwappiness(10) }
-            ActionChip("60 STOCK", Color.LightGray, enabled, activeSwappiness == 60, Modifier.weight(1f)) { onSwappiness(60) }
-            ActionChip("100 ZRAM", neonCyan, enabled, activeSwappiness == 100, Modifier.weight(1f)) { onSwappiness(100) }
+            ActionChip("FAST GAME", neonGreen, enabled, activeSwappiness == 10, Modifier.weight(1f)) { onSwappiness(10) }
+            ActionChip("NORMAL", Color.LightGray, enabled, activeSwappiness == 60, Modifier.weight(1f)) { onSwappiness(60) }
+            ActionChip("MULTI-APP", neonCyan, enabled, activeSwappiness == 100, Modifier.weight(1f)) { onSwappiness(100) }
         }
         Spacer(modifier = Modifier.height(4.dp))
         Button(
@@ -613,7 +613,7 @@ fun RootKernelTab(
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("DROP KERNEL CACHES (FREE RAM)", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+            Text("CLEAR RAM CACHE NOW", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
         }
     }
 
@@ -624,7 +624,7 @@ fun RootKernelTab(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("ONE-TAP KERNEL STOCK RESET", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        Text("RESET ALL TO NORMAL", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
     }
 }
 
@@ -644,7 +644,7 @@ fun TweaksTab(
 ) {
     var targetPkg by remember { mutableStateOf("com.pubg.imobile") }
 
-    TweakCard("UI ANIMATION SPEED", "System transitions ko fast aur snappy banao.", cardDark, neonCyan) {
+    TweakCard("PHONE SPEED (ANIMATION)", "System transitions ko fast aur snappy banao.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChip("1.0x", Color.LightGray, !isBusy, activeAnimScale == "1.0", Modifier.weight(1f)) { onAnimScale("1.0") }
             ActionChip("0.5x", neonCyan, !isBusy, activeAnimScale == "0.5", Modifier.weight(1f)) { onAnimScale("0.5") }
@@ -652,7 +652,7 @@ fun TweaksTab(
         }
     }
 
-    TweakCard("RESOLUTION SCALER (FPS BOOST)", "GPU load kam karke stable FPS pao. Kabhi bhi Stock reset karo.", cardDark, neonCyan) {
+    TweakCard("SCREEN QUALITY (FPS BOOST)", "GPU load kam karke stable FPS pao. Kabhi bhi Stock reset karo.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChip("75% FPS", neonGreen, !isBusy, activeResScale == 75, Modifier.weight(1f)) { onResScale(75) }
             ActionChip("85% BAL", neonCyan, !isBusy, activeResScale == 85, Modifier.weight(1f)) { onResScale(85) }
@@ -660,7 +660,7 @@ fun TweaksTab(
         }
     }
 
-    TweakCard("DEEP RAM & CACHE CLEANER", "Background apps stop aur system junk cache clear karo.", cardDark, neonGreen) {
+    TweakCard("CLEAN BACKGROUND APPS", "Background apps stop aur system junk cache clear karo.", cardDark, neonGreen) {
         Button(
             onClick = onCleanRam,
             enabled = !isBusy,
@@ -672,7 +672,7 @@ fun TweaksTab(
         }
     }
 
-    TweakCard("DEX GAME COMPILER (SPEED MODE)", "Target app/game ko native speed mode mein compile karo (lag fix).", cardDark, neonCyan) {
+    TweakCard("GAME LAG FIXER", "Target app/game ko native speed mode mein compile karo (lag fix).", cardDark, neonCyan) {
         OutlinedTextField(
             value = targetPkg,
             onValueChange = { targetPkg = it },
@@ -693,7 +693,7 @@ fun TweaksTab(
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("COMPILE SPEED MODE", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+            Text("FIX GAME LAG NOW", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
         }
     }
 }
