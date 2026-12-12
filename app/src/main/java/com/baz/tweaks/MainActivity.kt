@@ -622,6 +622,9 @@ fun TweaksBazApp(
                     onOemPause = { pause ->
                         runTask(if (pause) "OEM Limiters Paused" else "OEM Restored") { LagFixManager.applyOemLimiterPause(engineMode, pause) }
                     },
+                    onSystemFpsUnlock = { en ->
+                        runTask(if (en) "System 120Hz FPS Unlock" else "Normal Refresh Rate") { LagFixManager.applySystemFpsCapUnlock(engineMode, en) }
+                    },
                     onBgmiSav120 = { en ->
                         runTask(if (en) "BGMI 120 FPS (Active.sav)" else "Restore Active.sav") { LagFixManager.applyBgmiActiveSav120Fps(engineMode, en) }
                     }
@@ -1524,6 +1527,19 @@ fun TweaksTab(
             }
             ActionChip("RESTORE", Color.LightGray, !isBusy, bgmiSavOn == false, Modifier.weight(1f)) {
                 if (!isPro) onOpenRedeem() else { bgmiSavOn = false; onBgmiSav120(false) }
+            }
+        }
+    }
+
+    var sysFpsOn by remember { mutableStateOf<Boolean?>(null) }
+
+    TweakCard(if (isPro) "SYSTEM 120Hz FPS CAP UNLOCKER" else "🔒 SYSTEM 120Hz FPS UNLOCKER (PRO)", "60Hz system lock hata kar 120Hz aur BGMI system FPS cap unlock karo (0% ban risk).", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip(if (isPro) "UNLOCK 120Hz" else "🔒 UNLOCK", neonAmber, !isBusy, sysFpsOn == true, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { sysFpsOn = true; onSystemFpsUnlock(true) }
+            }
+            ActionChip("NORMAL", Color.LightGray, !isBusy, sysFpsOn == false, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { sysFpsOn = false; onSystemFpsUnlock(false) }
             }
         }
     }

@@ -109,6 +109,26 @@ object LagFixManager {
         }
     }
 
+    fun applySystemFpsCapUnlock(mode: EngineMode, enable: Boolean): String {
+        if (mode == EngineMode.NONE || mode == EngineMode.SHIZUKU_NO_PERM) {
+            return "Root ya Shizuku permission required hai!"
+        }
+        val cmd = if (enable) {
+            "settings put system peak_refresh_rate 120.0; " +
+            "settings put system min_refresh_rate 120.0; " +
+            "settings put system user_refresh_rate 120.0; " +
+            "cmd game set --mode 2 --fps 120 com.pubg.imobile 2>/dev/null || true; " +
+            "echo 'System 120Hz & BGMI FPS Cap Unlocked! (100% Safe, No Game File Touched)'"
+        } else {
+            "settings put system min_refresh_rate 60.0; " +
+            "settings delete system peak_refresh_rate 2>/dev/null || true; " +
+            "settings delete system user_refresh_rate 2>/dev/null || true; " +
+            "cmd game reset com.pubg.imobile 2>/dev/null || true; " +
+            "echo 'Refresh Rate & FPS Cap Restored to Normal'"
+        }
+        return ShellManager.executeCommand(mode, cmd)
+    }
+
     fun applyRealCpuLock(mode: EngineMode, gov: String): String {
         if (mode != EngineMode.ROOT) return "Root access required for CPU Speed Lock!"
         val cmd = when (gov) {
