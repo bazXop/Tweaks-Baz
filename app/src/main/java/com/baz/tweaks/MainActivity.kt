@@ -667,6 +667,9 @@ fun TweaksBazApp(
                     onStorageBoost = { boost ->
                         runTask(if (boost) "Storage Boost ON" else "Storage Normal") { LagFixManager.applyStorageBoost(engineMode, boost) }
                     },
+                    onBgmiInGame120 = { en ->
+                        runTask(if (en) "BGMI 120 FPS In-Game ON" else "Restore Stock Model") { LagFixManager.applyBgmiInGame120Fps(engineMode, en) }
+                    },
                     onBgmiSpoof = { en ->
                         runTask(if (en) "BGMI 120 FPS Spoof ON" else "Restore Device Model") { LagFixManager.applyBgmiDeviceSpoof(engineMode, en) }
                     },
@@ -1428,6 +1431,15 @@ fun RootKernelTab(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChip("UNLOCK 120", neonGreen, enabled, bgmiSpoofOn == true, Modifier.weight(1f)) { bgmiSpoofOn = true; onBgmiSpoof(true) }
             ActionChip("STOCK MODEL", Color.LightGray, enabled, bgmiSpoofOn == false, Modifier.weight(1f)) { bgmiSpoofOn = false; onBgmiSpoof(false) }
+        }
+    }
+
+    var bgmi120On by remember { mutableStateOf<Boolean?>(null) }
+
+    TweakCard("BGMI 120 FPS IN-GAME UNLOCKER (ROOT)", "Ultra Extreme (120 FPS) in-game settings mein unlock karo (Apply ke baad 1 baar Reboot karein).", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("UNLOCK 120", neonGreen, enabled, bgmi120On == true, Modifier.weight(1f)) { bgmi120On = true; onBgmiInGame120(true) }
+            ActionChip("STOCK MODEL", Color.LightGray, enabled, bgmi120On == false, Modifier.weight(1f)) { bgmi120On = false; onBgmiInGame120(false) }
         }
     }
 

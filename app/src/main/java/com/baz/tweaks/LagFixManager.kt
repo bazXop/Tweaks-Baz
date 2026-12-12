@@ -129,6 +129,22 @@ object LagFixManager {
         return ShellManager.executeCommand(mode, cmd)
     }
 
+    fun applyBgmiInGame120Fps(mode: EngineMode, enable: Boolean): String {
+        if (mode != EngineMode.ROOT) return "Root access required hai!"
+        val cmd = if (enable) {
+            "MOD=/data/adb/modules/tweaks_baz_120fps; " +
+            "mkdir -p \$MOD && " +
+            "printf 'id=tweaks_baz_120fps\\nname=Tweaks Baz 120 FPS\\nversion=1.0\\nversionCode=1\\nauthor=BAZ OP\\ndescription=BGMI In-Game 120 FPS Unlocker\\n' > \$MOD/module.prop && " +
+            "printf 'ro.product.model=CPH2573\\nro.product.system.model=CPH2573\\nro.product.system_ext.model=CPH2573\\nro.product.vendor.model=CPH2573\\nro.product.odm.model=CPH2573\\nro.product.product.model=CPH2573\\nro.product.brand=OnePlus\\nro.product.manufacturer=OnePlus\\n' > \$MOD/system.prop && " +
+            "rm -f \$MOD/disable \$MOD/remove && " +
+            "echo 'BGMI 120 FPS Spoof READY! Ab phone REBOOT karo — BGMI settings mein Ultra Extreme (120 FPS) dikh jayega.'"
+        } else {
+            "rm -rf /data/adb/modules/tweaks_baz_120fps && " +
+            "echo '120 FPS Spoof Removed! Stock model ke liye phone REBOOT karo.'"
+        }
+        return ShellManager.executeCommand(mode, cmd)
+    }
+
     fun applyRealCpuLock(mode: EngineMode, gov: String): String {
         if (mode != EngineMode.ROOT) return "Root access required for CPU Speed Lock!"
         val cmd = when (gov) {
