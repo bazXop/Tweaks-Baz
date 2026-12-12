@@ -638,7 +638,7 @@ fun TweaksBazApp(
                     onOpenRedeem = { showRedeemDialog = true },
                     onGovernor = { gov ->
                         runTask("CPU Speed: $gov", onDone = { activeGovernor = gov }) {
-                            ShellManager.setCpuGovernor(engineMode, gov)
+                            LagFixManager.applyRealCpuLock(engineMode, gov)
                         }
                     },
                     onThermal = { disable ->

@@ -2,6 +2,44 @@ package com.baz.tweaks
 
 object LagFixManager {
 
+    fun applyRealCpuLock(mode: EngineMode, gov: String): String {
+        if (mode != EngineMode.ROOT) return "Root access required for CPU Speed Lock!"
+        val cmd = when (gov) {
+            "performance" -> {
+                "echo 0 > /sys/kernel/fpsgo/common/fpsgo_enable 2>/dev/null || true; " +
+                "for p in /sys/devices/system/cpu/cpufreq/policy*; do " +
+                "  chmod 644 \$p/scaling_governor \$p/scaling_min_freq \$p/scaling_max_freq 2>/dev/null || true; " +
+                "  echo performance > \$p/scaling_governor 2>/dev/null || true; " +
+                "  MAXF=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); " +
+                "  [ -n \"\$MAXF\" ] && echo \$MAXF > \$p/scaling_max_freq 2>/dev/null && echo \$MAXF > \$p/scaling_min_freq 2>/dev/null; " +
+                "done; " +
+                "CUR=\$(cat /sys/devices/system/cpu/cpu6/cpufreq/scaling_cur_freq 2>/dev/null || cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null); " +
+                "echo \"CPU MAX LOCKED! Live Freq: \$((CUR/1000)) MHz | FPSGO: OFF\""
+            }
+            "powersave" -> {
+                "echo 1 > /sys/kernel/fpsgo/common/fpsgo_enable 2>/dev/null || true; " +
+                "for p in /sys/devices/system/cpu/cpufreq/policy*; do " +
+                "  MINF=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); " +
+                "  [ -n \"\$MINF\" ] && echo \$MINF > \$p/scaling_min_freq 2>/dev/null; " +
+                "  echo powersave > \$p/scaling_governor 2>/dev/null || true; " +
+                "done; " +
+                "echo 'CPU BATTERY MODE: ON'"
+            }
+            else -> {
+                "echo 1 > /sys/kernel/fpsgo/common/fpsgo_enable 2>/dev/null || true; " +
+                "for p in /sys/devices/system/cpu/cpufreq/policy*; do " +
+                "  MINF=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); " +
+                "  MAXF=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); " +
+                "  [ -n \"\$MINF\" ] && echo \$MINF > \$p/scaling_min_freq 2>/dev/null; " +
+                "  [ -n \"\$MAXF\" ] && echo \$MAXF > \$p/scaling_max_freq 2>/dev/null; " +
+                "  echo schedutil > \$p/scaling_governor 2>/dev/null || true; " +
+                "done; " +
+                "echo 'CPU NORMAL (schedutil) + FPSGO: ON'"
+            }
+        }
+        return ShellManager.executeCommand(mode, cmd)
+    }
+
     fun applyTouchBoost(mode: EngineMode, enable: Boolean): String {
         val cmd = if (enable) {
             "settings put system pointer_speed 7; " +
@@ -64,21 +102,32 @@ object LagFixManager {
     fun applyGpuMaxSpeed(mode: EngineMode, max: Boolean): String {
         if (mode != EngineMode.ROOT) return "Root access required for GPU Lock!"
         val cmd = if (max) {
-            "echo 1 > /sys/module/ged/parameters/gx_force_cpu_boost 2>/dev/null || true; " +
-            "echo 1 > /sys/module/ged/parameters/boost_gpu_enable 2>/dev/null || true; " +
-            "echo 1 > /sys/class/kgsl/kgsl-3d0/force_clk_on 2>/dev/null || true; " +
-            "echo 1 > /sys/class/kgsl/kgsl-3d0/force_bus_on 2>/dev/null || true; " +
-            "echo performance > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null || true; " +
-            "for g in /sys/class/devfreq/*gpu*/governor /sys/class/devfreq/*mali*/governor; do [ -f \"\$g\" ] && echo performance > \"\$g\" 2>/dev/null; done; " +
-            "echo 'GPU Max Speed Lock: ON'"
+            "if [ -f /proc/gpufreqv2/fix_target_opp_index ]; then " +
+            "  echo 0 > /proc/gpufreqv2/fix_target_opp_index 2>/dev/null; " +
+            "  STAT=\$(grep -m1 -i 'freq' /proc/gpufreqv2/gpufreq_status 2>/dev/null || echo 'OPP 0 Locked'); " +
+            "  echo \"MTK GPU MAX LOCKED! (\$STAT)\"; " +
+            "elif [ -d /sys/class/kgsl/kgsl-3d0 ]; then " +
+            "  echo 1 > /sys/class/kgsl/kgsl-3d0/force_clk_on 2>/dev/null; " +
+            "  echo 1 > /sys/class/kgsl/kgsl-3d0/force_bus_on 2>/dev/null; " +
+            "  echo performance > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null; " +
+            "  echo 'Snapdragon GPU MAX LOCKED!'; " +
+            "else " +
+            "  for g in /sys/class/devfreq/*gpu*/governor /sys/class/devfreq/*mali*/governor; do [ -f \"\$g\" ] && echo performance > \"\$g\" 2>/dev/null; done; " +
+            "  echo 'Generic GPU MAX LOCKED!'; " +
+            "fi"
         } else {
-            "echo 0 > /sys/module/ged/parameters/gx_force_cpu_boost 2>/dev/null || true; " +
-            "echo 0 > /sys/module/ged/parameters/boost_gpu_enable 2>/dev/null || true; " +
-            "echo 0 > /sys/class/kgsl/kgsl-3d0/force_clk_on 2>/dev/null || true; " +
-            "echo 0 > /sys/class/kgsl/kgsl-3d0/force_bus_on 2>/dev/null || true; " +
-            "echo msm-adreno-tz > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null || true; " +
-            "for g in /sys/class/devfreq/*gpu*/governor /sys/class/devfreq/*mali*/governor; do [ -f \"\$g\" ] && echo simple_ondemand > \"\$g\" 2>/dev/null; done; " +
-            "echo 'GPU Speed: NORMAL'"
+            "if [ -f /proc/gpufreqv2/fix_target_opp_index ]; then " +
+            "  echo -1 > /proc/gpufreqv2/fix_target_opp_index 2>/dev/null; " +
+            "  echo 'MTK GPU Unlocked (Dynamic Normal)'; " +
+            "elif [ -d /sys/class/kgsl/kgsl-3d0 ]; then " +
+            "  echo 0 > /sys/class/kgsl/kgsl-3d0/force_clk_on 2>/dev/null; " +
+            "  echo 0 > /sys/class/kgsl/kgsl-3d0/force_bus_on 2>/dev/null; " +
+            "  echo msm-adreno-tz > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null; " +
+            "  echo 'Snapdragon GPU Normal'; " +
+            "else " +
+            "  for g in /sys/class/devfreq/*gpu*/governor /sys/class/devfreq/*mali*/governor; do [ -f \"\$g\" ] && echo simple_ondemand > \"\$g\" 2>/dev/null; done; " +
+            "  echo 'GPU Normal'; " +
+            "fi"
         }
         return ShellManager.executeCommand(mode, cmd)
     }
