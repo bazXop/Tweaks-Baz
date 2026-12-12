@@ -590,9 +590,12 @@ fun RedeemKeyDialog(
     onDismiss: () -> Unit,
     onSuccess: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var keyInput by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val buyUrl = "https://t.me/baz_apk_dev?text=Hi%2C%20mujhe%20Tweaks%20Baz%20Pro%20Key%20chahiye."
 
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
@@ -602,10 +605,38 @@ fun RedeemKeyDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF06080A), RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("PRO PLANS (UPI ACCEPTED)", color = Color(0xFF00E5FF), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("• 30 Days Pro : ₹49", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("• Lifetime Pro : ₹149", color = Color(0xFF00E676), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Button(
+                    onClick = {
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(buyUrl))
+                            context.startActivity(intent)
+                        } catch (_: Exception) {
+                            errorMsg = "Link open nahi ho paya."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("BUY PRO KEY (TELEGRAM)", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 Text(
-                    text = "Pro features (FPS Meter, ULTRA Mode, Root Kernel Tweaks) unlock karne ke liye apni License Key daalein:",
+                    text = "Key milne ke baad neeche paste karein:",
                     color = Color.LightGray,
-                    fontSize = 12.sp
+                    fontSize = 11.sp
                 )
                 OutlinedTextField(
                     value = keyInput,
