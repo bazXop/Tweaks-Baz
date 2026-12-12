@@ -478,7 +478,7 @@ fun TweaksBazApp(
                         isBusy = true
                         consoleLog = "Boosting ${app.name}..."
                         scope.launch {
-                            val res = withContext(Dispatchers.IO) { GameHelper.boostGame(engineMode, app.packageName) }
+                            val res = withContext(Dispatchers.IO) { GameHelper.boostGame(context, engineMode, app.packageName) }
                             consoleLog = res
                             isBusy = false
                             val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
