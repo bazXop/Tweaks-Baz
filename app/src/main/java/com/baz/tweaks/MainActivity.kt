@@ -181,7 +181,7 @@ fun LoginScreen(onLoginSuccess: (FirebaseUser) -> Unit) {
                     Button(
                         onClick = {
                             if (webClientId.isBlank()) {
-                                errorMsg = "default_web_client_id missing! Firebase mein Google enable karke google-services.json dobara copy karein."
+                                errorMsg = "default_web_client_id missing!"
                                 return@Button
                             }
                             errorMsg = null
@@ -244,7 +244,7 @@ fun TweaksBazApp(
     var selectedTab by remember { mutableIntStateOf(0) }
     var engineMode by remember { mutableStateOf(EngineMode.NONE) }
     var telemetry by remember { mutableStateOf(ShellManager.getTelemetry(context)) }
-    var consoleLog by remember { mutableStateOf("Welcome ${user.displayName ?: user.email ?: "User"}! Tweaks Baz v7.0 Ready.") }
+    var consoleLog by remember { mutableStateOf("Welcome ${user.displayName ?: user.email ?: "User"}! Tweaks Baz v8.0 Ready.") }
     var isBusy by remember { mutableStateOf(false) }
 
     var proStatus by remember { mutableStateOf(ProStatus()) }
@@ -308,7 +308,7 @@ fun TweaksBazApp(
             context.startForegroundService(intent)
             isHudRunning = true
             isHudHidden = false
-            consoleLog = "FPS Meter: SHOWN (Tap notification anytime to Hide/Show)"
+            consoleLog = "FPS Meter: SHOWN"
         } else {
             val nextHidden = !isHudHidden
             val intent = Intent(context, FloatingHudService::class.java).apply {
@@ -472,11 +472,17 @@ fun TweaksBazApp(
                     cardDark = cardDark,
                     neonAmber = neonAmber,
                     neonCyan = neonCyan,
+                    neonGreen = neonGreen,
                     isBusy = isBusy,
+                    onApplyProfile = { app, profile ->
+                        runTask("${app.name}: $profile") {
+                            GameHelper.applyAppProfile(context, engineMode, app.packageName, profile)
+                        }
+                    },
                     onBoostAndLaunch = { app ->
                         if (isBusy) return@GamesTab
                         isBusy = true
-                        consoleLog = "Boosting ${app.name}..."
+                        consoleLog = "Launching ${app.name} with saved profile..."
                         scope.launch {
                             val res = withContext(Dispatchers.IO) { GameHelper.boostGame(context, engineMode, app.packageName) }
                             consoleLog = res
@@ -579,33 +585,6 @@ fun TweaksBazApp(
                             LagFixManager.applyStorageBoost(engineMode, false)
                             ShellManager.resetKernelStock(engineMode)
                         }
-                    }
-                )
-                        }
-                    },
-                    onThermal = { disable ->
-                        val lbl = if (disable) "Heating Limit OFF" else "Heating Limit ON"
-                        runTask(lbl, onDone = { activeThermalDisabled = disable }) {
-                            ShellManager.setThermalControl(engineMode, disable)
-                        }
-                    },
-                    onSwappiness = { sw ->
-                        runTask("RAM Mode: $sw", onDone = { activeSwappiness = sw }) {
-                            ShellManager.setSwappiness(engineMode, sw)
-                        }
-                    },
-                    onDropCache = {
-                        runTask("Clear RAM Cache") { ShellManager.dropKernelCaches(engineMode) }
-                    },
-                    onKernelReset = {
-                        runTask(
-                            label = "Reset All to Normal",
-                            onDone = {
-                                activeGovernor = "schedutil"
-                                activeThermalDisabled = false
-                                activeSwappiness = 60
-                            }
-                        ) { ShellManager.resetKernelStock(engineMode) }
                     }
                 )
             }
@@ -834,10 +813,14 @@ fun GamesTab(
     cardDark: Color,
     neonAmber: Color,
     neonCyan: Color,
+    neonGreen: Color,
     isBusy: Boolean,
+    onApplyProfile: (InstalledAppItem, String) -> Unit,
     onBoostAndLaunch: (InstalledAppItem) -> Unit
 ) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
+    var savedProfiles by remember { mutableStateOf(GameHelper.getAllSavedProfiles(context)) }
     val filtered = remember(apps, searchQuery) {
         if (searchQuery.isBlank()) apps
         else apps.filter {
@@ -865,26 +848,46 @@ fun GamesTab(
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             filtered.take(25).forEach { app ->
-                Row(
+                val currentProf = savedProfiles[app.packageName] ?: "STOCK"
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(cardDark, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(app.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(app.packageName, color = Color.Gray, fontSize = 10.sp)
-                    }
-                    Button(
-                        onClick = { onBoostAndLaunch(app) },
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("BOOST", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(app.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(app.packageName, color = Color.Gray, fontSize = 10.sp)
+                        }
+                        Button(
+                            onClick = { onBoostAndLaunch(app) },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("LAUNCH", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ActionChip("STOCK", Color.LightGray, !isBusy, currentProf == "STOCK", Modifier.weight(1f)) {
+                            savedProfiles = savedProfiles + (app.packageName to "STOCK")
+                            onApplyProfile(app, "STOCK")
+                        }
+                        ActionChip("BALANCED", neonCyan, !isBusy, currentProf == "BALANCED", Modifier.weight(1f)) {
+                            savedProfiles = savedProfiles + (app.packageName to "BALANCED")
+                            onApplyProfile(app, "BALANCED")
+                        }
+                        ActionChip("MAX FPS", neonGreen, !isBusy, currentProf == "MAX_FPS", Modifier.weight(1f)) {
+                            savedProfiles = savedProfiles + (app.packageName to "MAX_FPS")
+                            onApplyProfile(app, "MAX_FPS")
+                        }
                     }
                 }
             }
@@ -911,7 +914,6 @@ fun DashboardTab(
     isBusy: Boolean,
     onProfileClick: (String) -> Unit
 ) {
-    // Pro Plan Status Card
     Row(
         modifier = Modifier
             .fillMaxWidth()
