@@ -1,6 +1,113 @@
 package com.baz.tweaks
 
+import android.util.Base64
+
 object LagFixManager {
+
+    private const val BGMI_SAV_PATH =
+        "/sdcard/Android/data/com.pubg.imobile/files/UE4Game/ShadowTrackerExtra/ShadowTrackerExtra/Saved/SaveGames/Active.sav"
+    private const val BGMI_BAK_PATH = "${BGMI_SAV_PATH}.bak"
+
+    fun applyBgmiDeviceSpoof(mode: EngineMode, enable: Boolean): String {
+        if (mode != EngineMode.ROOT) return "Root access required for Device Spoofer!"
+        val cmd = if (enable) {
+            "if [ ! -f /data/local/tmp/baz_orig_model ]; then " +
+            "  getprop ro.product.model > /data/local/tmp/baz_orig_model; " +
+            "  getprop ro.product.brand > /data/local/tmp/baz_orig_brand; " +
+            "  getprop ro.product.manufacturer > /data/local/tmp/baz_orig_mfg; " +
+            "fi; " +
+            "RP=\$(which resetprop 2>/dev/null || echo /data/adb/ksu/bin/resetprop); " +
+            "[ ! -x \"\$RP\" ] && RP=/data/adb/magisk/magisk; " +
+            "if [ -x \"\$RP\" ]; then " +
+            "  \"\$RP\" ro.product.model ASUS_AI2401_A 2>/dev/null || resetprop ro.product.model ASUS_AI2401_A 2>/dev/null; " +
+            "  \"\$RP\" ro.product.brand asus 2>/dev/null || resetprop ro.product.brand asus 2>/dev/null; " +
+            "  \"\$RP\" ro.product.manufacturer asus 2>/dev/null || resetprop ro.product.manufacturer asus 2>/dev/null; " +
+            "  am force-stop com.pubg.imobile 2>/dev/null || true; " +
+            "  echo 'BGMI 120 FPS Spoof: ON (ROG Phone 8). Ab BGMI open karo!'; " +
+            "else " +
+            "  echo 'resetprop nahi mila (KernelSU/Magisk check karein).'; " +
+            "fi"
+        } else {
+            "if [ -f /data/local/tmp/baz_orig_model ]; then " +
+            "  OM=\$(cat /data/local/tmp/baz_orig_model); " +
+            "  OB=\$(cat /data/local/tmp/baz_orig_brand); " +
+            "  OF=\$(cat /data/local/tmp/baz_orig_mfg); " +
+            "  resetprop ro.product.model \"\$OM\" 2>/dev/null || /data/adb/ksu/bin/resetprop ro.product.model \"\$OM\" 2>/dev/null; " +
+            "  resetprop ro.product.brand \"\$OB\" 2>/dev/null || /data/adb/ksu/bin/resetprop ro.product.brand \"\$OB\" 2>/dev/null; " +
+            "  resetprop ro.product.manufacturer \"\$OF\" 2>/dev/null || /data/adb/ksu/bin/resetprop ro.product.manufacturer \"\$OF\" 2>/dev/null; " +
+            "  echo \"Device Model Restored: \$OM\"; " +
+            "else " +
+            "  echo 'Already on Stock Model (ya reboot karein).'; " +
+            "fi"
+        }
+        return ShellManager.executeCommand(mode, cmd)
+    }
+
+    fun applyBgmiActiveSav120Fps(mode: EngineMode, enable: Boolean): String {
+        if (mode == EngineMode.NONE || mode == EngineMode.SHIZUKU_NO_PERM) {
+            return "Root ya Shizuku permission required hai!"
+        }
+        if (!enable) {
+            val restoreCmd = "if [ -f '$BGMI_BAK_PATH' ]; then cp '$BGMI_BAK_PATH' '$BGMI_SAV_PATH' && echo 'Active.sav Restored to Backup!'; else echo 'Koi backup file nahi mili.'; fi"
+            return ShellManager.executeCommand(mode, restoreCmd)
+        }
+
+        // Backup & Read Active.sav as Base64
+        val readCmd = "if [ ! -f '$BGMI_SAV_PATH' ]; then echo 'NO_FILE'; else [ ! -f '$BGMI_BAK_PATH' ] && cp '$BGMI_SAV_PATH' '$BGMI_BAK_PATH'; base64 '$BGMI_SAV_PATH' | tr -d '\\n\\r'; fi"
+        val b64 = ShellManager.executeCommand(mode, readCmd).trim()
+        if (b64.isEmpty() || b64.contains("NO_FILE")) {
+            return "BGMI Active.sav nahi mili! Pehle ek baar BGMI open karke close karein."
+        }
+
+        return try {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val key = "FPSLevel".toByteArray(Charsets.US_ASCII)
+            val intProp = "IntProperty".toByteArray(Charsets.US_ASCII)
+
+            var patched = false
+            for (i in 0..(bytes.size - key.size - 30)) {
+                var match = true
+                for (j in key.indices) {
+                    if (bytes[i + j] != key[j]) {
+                        match = false
+                        break
+                    }
+                }
+                if (match) {
+                    // Find IntProperty right after FPSLevel
+                    for (k in i..(i + 40).coerceAtMost(bytes.size - intProp.size - 16)) {
+                        var pMatch = true
+                        for (m in intProp.indices) {
+                            if (bytes[k + m] != intProp[m]) {
+                                pMatch = false
+                                break
+                            }
+                        }
+                        if (pMatch) {
+                            // UE4 SaveGame IntProperty value sits 13 bytes after "IntProperty\0"
+                            val valIdx = k + intProp.size + 1 + 9
+                            if (valIdx < bytes.size) {
+                                bytes[valIdx] = 7.toByte() // 7 = 120 FPS (Ultra Extreme)
+                                patched = true
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+
+            if (!patched) {
+                return "Active.sav mein FPSLevel tag nahi mila."
+            }
+
+            val newB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val writeCmd = "am force-stop com.pubg.imobile 2>/dev/null || true; " +
+                "echo '$newB64' | base64 -d > '$BGMI_SAV_PATH' && echo 'BGMI 120 FPS (Active.sav) Patched! Ab BGMI open karo.'"
+            ShellManager.executeCommand(mode, writeCmd)
+        } catch (e: Exception) {
+            "Patch Error: ${e.message}"
+        }
+    }
 
     fun applyRealCpuLock(mode: EngineMode, gov: String): String {
         if (mode != EngineMode.ROOT) return "Root access required for CPU Speed Lock!"

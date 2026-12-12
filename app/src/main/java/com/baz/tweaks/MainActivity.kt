@@ -621,6 +621,9 @@ fun TweaksBazApp(
                     },
                     onOemPause = { pause ->
                         runTask(if (pause) "OEM Limiters Paused" else "OEM Restored") { LagFixManager.applyOemLimiterPause(engineMode, pause) }
+                    },
+                    onBgmiSav120 = { en ->
+                        runTask(if (en) "BGMI 120 FPS (Active.sav)" else "Restore Active.sav") { LagFixManager.applyBgmiActiveSav120Fps(engineMode, en) }
                     }
                 )
                 3 -> RootKernelTab(
@@ -660,6 +663,9 @@ fun TweaksBazApp(
                     },
                     onStorageBoost = { boost ->
                         runTask(if (boost) "Storage Boost ON" else "Storage Normal") { LagFixManager.applyStorageBoost(engineMode, boost) }
+                    },
+                    onBgmiSpoof = { en ->
+                        runTask(if (en) "BGMI 120 FPS Spoof ON" else "Restore Device Model") { LagFixManager.applyBgmiDeviceSpoof(engineMode, en) }
                     },
                     onKernelReset = {
                         runTask(
@@ -1359,6 +1365,7 @@ fun RootKernelTab(
     onDropCache: () -> Unit,
     onGpuLock: (Boolean) -> Unit,
     onStorageBoost: (Boolean) -> Unit,
+    onBgmiSpoof: (Boolean) -> Unit,
     onKernelReset: () -> Unit
 ) {
     if (!isPro) {
@@ -1410,6 +1417,16 @@ fun RootKernelTab(
     var gpuMax by remember { mutableStateOf<Boolean?>(null) }
     var storageBoost by remember { mutableStateOf<Boolean?>(null) }
     val enabled = isRoot && !isBusy
+
+
+    var bgmiSpoofOn by remember { mutableStateOf<Boolean?>(null) }
+
+    TweakCard("BGMI 120 FPS SPOOFER (SAFE • ROOT)", "Device ko ROG Phone 8 spoof karke BGMI mein Ultra Extreme (120 FPS) unlock karo.", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("UNLOCK 120", neonGreen, enabled, bgmiSpoofOn == true, Modifier.weight(1f)) { bgmiSpoofOn = true; onBgmiSpoof(true) }
+            ActionChip("STOCK MODEL", Color.LightGray, enabled, bgmiSpoofOn == false, Modifier.weight(1f)) { bgmiSpoofOn = false; onBgmiSpoof(false) }
+        }
+    }
 
     TweakCard("CPU SPEED MODE", "Processor ki speed aur battery control karo.", cardDark, neonRed) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1488,13 +1505,28 @@ fun TweaksTab(
     onTouchBoost: (Boolean) -> Unit,
     onPingBoost: (Boolean) -> Unit,
     onGraphicsBoost: (Boolean) -> Unit,
-    onOemPause: (Boolean) -> Unit
+    onOemPause: (Boolean) -> Unit,
+    onBgmiSav120: (Boolean) -> Unit
 ) {
     var targetPkg by remember { mutableStateOf("com.pubg.imobile") }
     var touchOn by remember { mutableStateOf<Boolean?>(null) }
     var pingOn by remember { mutableStateOf<Boolean?>(null) }
     var gfxOn by remember { mutableStateOf<Boolean?>(null) }
     var oemPaused by remember { mutableStateOf<Boolean?>(null) }
+
+
+    var bgmiSavOn by remember { mutableStateOf<Boolean?>(null) }
+
+    TweakCard(if (isPro) "BGMI 120 FPS UNLOCKER (ACTIVE.SAV)" else "🔒 BGMI 120 FPS UNLOCKER (PRO)", "Root & Shizuku dono par Active.sav patch karke 120 FPS unlock karo.", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip(if (isPro) "UNLOCK 120" else "🔒 UNLOCK", neonAmber, !isBusy, bgmiSavOn == true, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { bgmiSavOn = true; onBgmiSav120(true) }
+            }
+            ActionChip("RESTORE", Color.LightGray, !isBusy, bgmiSavOn == false, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { bgmiSavOn = false; onBgmiSav120(false) }
+            }
+        }
+    }
 
     TweakCard("TOUCH & AIM BOOST (FREE)", "Fast touch response aur aim sensitivity boost karo.", cardDark, neonGreen) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
