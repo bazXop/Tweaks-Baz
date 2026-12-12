@@ -489,13 +489,16 @@ fun TweaksBazApp(
                     }
                 )
                 2 -> TweaksTab(
+                    isPro = proStatus.isPro,
                     activeAnimScale = activeAnimScale,
                     activeResScale = activeResScale,
                     cardDark = cardDark,
                     neonCyan = neonCyan,
                     neonGreen = neonGreen,
+                    neonAmber = neonAmber,
                     neonRed = neonRed,
                     isBusy = isBusy,
+                    onOpenRedeem = { showRedeemDialog = true },
                     onAnimScale = { scale ->
                         runTask("Anim Scale $scale", onDone = { activeAnimScale = scale }) {
                             ShellManager.applyAnimationScale(engineMode, scale)
@@ -511,6 +514,18 @@ fun TweaksBazApp(
                     },
                     onCompilePkg = { pkg ->
                         runTask("Game Lag Fix: $pkg") { ShellManager.compilePackageSpeed(engineMode, pkg) }
+                    },
+                    onTouchBoost = { en ->
+                        runTask(if (en) "Touch Boost ON" else "Touch Normal") { LagFixManager.applyTouchBoost(engineMode, en) }
+                    },
+                    onPingBoost = { en ->
+                        runTask(if (en) "Ping Stabilizer ON" else "Network Normal") { LagFixManager.applyPingStabilizer(engineMode, en) }
+                    },
+                    onGraphicsBoost = { en ->
+                        runTask(if (en) "Graphics Boost ON" else "Graphics Normal") { LagFixManager.applyGraphicsTweak(engineMode, en) }
+                    },
+                    onOemPause = { pause ->
+                        runTask(if (pause) "OEM Limiters Paused" else "OEM Restored") { LagFixManager.applyOemLimiterPause(engineMode, pause) }
                     }
                 )
                 3 -> RootKernelTab(
@@ -529,6 +544,43 @@ fun TweaksBazApp(
                     onGovernor = { gov ->
                         runTask("CPU Speed: $gov", onDone = { activeGovernor = gov }) {
                             ShellManager.setCpuGovernor(engineMode, gov)
+                        }
+                    },
+                    onThermal = { disable ->
+                        val lbl = if (disable) "Heating Limit OFF" else "Heating Limit ON"
+                        runTask(lbl, onDone = { activeThermalDisabled = disable }) {
+                            ShellManager.setThermalControl(engineMode, disable)
+                        }
+                    },
+                    onSwappiness = { sw ->
+                        runTask("RAM Mode: $sw", onDone = { activeSwappiness = sw }) {
+                            ShellManager.setSwappiness(engineMode, sw)
+                        }
+                    },
+                    onDropCache = {
+                        runTask("Clear RAM Cache") { ShellManager.dropKernelCaches(engineMode) }
+                    },
+                    onGpuLock = { max ->
+                        runTask(if (max) "GPU Max Speed ON" else "GPU Normal") { LagFixManager.applyGpuMaxSpeed(engineMode, max) }
+                    },
+                    onStorageBoost = { boost ->
+                        runTask(if (boost) "Storage Boost ON" else "Storage Normal") { LagFixManager.applyStorageBoost(engineMode, boost) }
+                    },
+                    onKernelReset = {
+                        runTask(
+                            label = "Reset All to Normal",
+                            onDone = {
+                                activeGovernor = "schedutil"
+                                activeThermalDisabled = false
+                                activeSwappiness = 60
+                            }
+                        ) {
+                            LagFixManager.applyGpuMaxSpeed(engineMode, false)
+                            LagFixManager.applyStorageBoost(engineMode, false)
+                            ShellManager.resetKernelStock(engineMode)
+                        }
+                    }
+                )
                         }
                     },
                     onThermal = { disable ->
@@ -1042,6 +1094,8 @@ fun RootKernelTab(
     onThermal: (Boolean) -> Unit,
     onSwappiness: (Int) -> Unit,
     onDropCache: () -> Unit,
+    onGpuLock: (Boolean) -> Unit,
+    onStorageBoost: (Boolean) -> Unit,
     onKernelReset: () -> Unit
 ) {
     if (!isPro) {
@@ -1056,7 +1110,7 @@ fun RootKernelTab(
         ) {
             Text("🔒 PRO FEATURE LOCKED", color = neonAmber, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             Text(
-                text = "Root Kernel Tweaks (CPU Speed, Heating Limit, RAM Mode) sirf PRO users ke liye hain.",
+                text = "Root Kernel Tweaks (CPU, GPU Lock, Heating Limit, Storage Boost) sirf PRO users ke liye hain.",
                 color = Color.LightGray,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center
@@ -1067,7 +1121,7 @@ fun RootKernelTab(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("REDEEM PRO KEY", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                Text("REDEEM / BUY PRO KEY", color = Color.Black, fontWeight = FontWeight.ExtraBold)
             }
         }
         return
@@ -1090,6 +1144,8 @@ fun RootKernelTab(
         }
     }
 
+    var gpuMax by remember { mutableStateOf<Boolean?>(null) }
+    var storageBoost by remember { mutableStateOf<Boolean?>(null) }
     val enabled = isRoot && !isBusy
 
     TweakCard("CPU SPEED MODE", "Processor ki speed aur battery control karo.", cardDark, neonRed) {
@@ -1100,10 +1156,24 @@ fun RootKernelTab(
         }
     }
 
+    TweakCard("GPU MAX SPEED LOCK", "Close-range fights mein FPS stable rakhne ke liye GPU lock karo.", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("MAX GPU", neonRed, enabled, gpuMax == true, Modifier.weight(1f)) { gpuMax = true; onGpuLock(true) }
+            ActionChip("NORMAL", neonGreen, enabled, gpuMax == false, Modifier.weight(1f)) { gpuMax = false; onGpuLock(false) }
+        }
+    }
+
     TweakCard("HEATING LIMIT (LAG FIX)", "Garam hone par jo FPS drop hota hai use roko. Gaming ke baad ON kar dein.", cardDark, neonAmber) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChip("OFF (NO LAG)", neonRed, enabled, activeThermalDisabled == true, Modifier.weight(1f)) { onThermal(true) }
             ActionChip("ON (SAFE)", neonGreen, enabled, activeThermalDisabled == false, Modifier.weight(1f)) { onThermal(false) }
+        }
+    }
+
+    TweakCard("STORAGE & TEXTURE BOOST", "Map aur enemy textures fast load karne ke liye I/O speed badhao.", cardDark, neonCyan) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("FAST LOAD", neonGreen, enabled, storageBoost == true, Modifier.weight(1f)) { storageBoost = true; onStorageBoost(true) }
+            ActionChip("NORMAL", Color.LightGray, enabled, storageBoost == false, Modifier.weight(1f)) { storageBoost = false; onStorageBoost(false) }
         }
     }
 
@@ -1126,7 +1196,7 @@ fun RootKernelTab(
     }
 
     Button(
-        onClick = onKernelReset,
+        onClick = { gpuMax = false; storageBoost = false; onKernelReset() },
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = neonRed),
         shape = RoundedCornerShape(12.dp),
@@ -1138,19 +1208,66 @@ fun RootKernelTab(
 
 @Composable
 fun TweaksTab(
+    isPro: Boolean,
     activeAnimScale: String?,
     activeResScale: Int?,
     cardDark: Color,
     neonCyan: Color,
     neonGreen: Color,
+    neonAmber: Color,
     neonRed: Color,
     isBusy: Boolean,
+    onOpenRedeem: () -> Unit,
     onAnimScale: (String) -> Unit,
     onResScale: (Int) -> Unit,
     onCleanRam: () -> Unit,
-    onCompilePkg: (String) -> Unit
+    onCompilePkg: (String) -> Unit,
+    onTouchBoost: (Boolean) -> Unit,
+    onPingBoost: (Boolean) -> Unit,
+    onGraphicsBoost: (Boolean) -> Unit,
+    onOemPause: (Boolean) -> Unit
 ) {
     var targetPkg by remember { mutableStateOf("com.pubg.imobile") }
+    var touchOn by remember { mutableStateOf<Boolean?>(null) }
+    var pingOn by remember { mutableStateOf<Boolean?>(null) }
+    var gfxOn by remember { mutableStateOf<Boolean?>(null) }
+    var oemPaused by remember { mutableStateOf<Boolean?>(null) }
+
+    TweakCard("TOUCH & AIM BOOST (FREE)", "Fast touch response aur aim sensitivity boost karo.", cardDark, neonGreen) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("BOOST ON", neonGreen, !isBusy, touchOn == true, Modifier.weight(1f)) { touchOn = true; onTouchBoost(true) }
+            ActionChip("NORMAL", Color.LightGray, !isBusy, touchOn == false, Modifier.weight(1f)) { touchOn = false; onTouchBoost(false) }
+        }
+    }
+
+    TweakCard("NETWORK & PING STABILIZER (FREE)", "Gaming DNS (1.1.1.1) aur Wi-Fi stability boost karo.", cardDark, neonCyan) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("STABILIZE", neonCyan, !isBusy, pingOn == true, Modifier.weight(1f)) { pingOn = true; onPingBoost(true) }
+            ActionChip("NORMAL", Color.LightGray, !isBusy, pingOn == false, Modifier.weight(1f)) { pingOn = false; onPingBoost(false) }
+        }
+    }
+
+    TweakCard(if (isPro) "GRAPHICS RENDERER BOOST" else "🔒 GRAPHICS RENDERER (PRO)", "HW Overlays off aur SkiaGL se smooth frame pacing pao.", cardDark, neonAmber) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip(if (isPro) "BOOST ON" else "🔒 UNLOCK", neonAmber, !isBusy, gfxOn == true, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { gfxOn = true; onGraphicsBoost(true) }
+            }
+            ActionChip("NORMAL", Color.LightGray, !isBusy, gfxOn == false, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { gfxOn = false; onGraphicsBoost(false) }
+            }
+        }
+    }
+
+    TweakCard(if (isPro) "OEM FPS LIMITER PAUSE" else "🔒 OEM FPS LIMITER (PRO)", "Background FPS limiters (COSA, Athena, Joyose) ko pause karo.", cardDark, neonRed) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip(if (isPro) "PAUSE LIMIT" else "🔒 UNLOCK", neonRed, !isBusy, oemPaused == true, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { oemPaused = true; onOemPause(true) }
+            }
+            ActionChip("RESTORE", neonGreen, !isBusy, oemPaused == false, Modifier.weight(1f)) {
+                if (!isPro) onOpenRedeem() else { oemPaused = false; onOemPause(false) }
+            }
+        }
+    }
 
     TweakCard("PHONE SPEED (ANIMATION)", "System transitions ko fast aur snappy banao.", cardDark, neonCyan) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

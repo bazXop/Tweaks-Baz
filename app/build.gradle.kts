@@ -12,8 +12,8 @@ android {
         applicationId = "com.baz.tweaks"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "7.0-pro"
+        versionCode = 8
+        versionName = "8.0-pro"
     }
 
     signingConfigs {
