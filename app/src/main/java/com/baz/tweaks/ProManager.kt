@@ -11,12 +11,13 @@ import kotlin.random.Random
 
 data class ProStatus(
     val isPro: Boolean = false,
-    val planLabel: String = "FREE PLAN"
+    val planLabel: String = "FREE PLAN",
+    val expiryText: String = "No Active Pro Key",
+    val redeemedKey: String = "None"
 )
 
 object ProManager {
 
-    // Apna Admin Gmail neeche set karein (Step 2B se automatic update ho jayega)
     const val ADMIN_EMAIL = "gorilagaming18@gmail.com"
 
     private val db: FirebaseFirestore
@@ -29,12 +30,18 @@ object ProManager {
 
     fun observeProStatus(user: FirebaseUser, onUpdate: (ProStatus) -> Unit): ListenerRegistration {
         if (isAdmin(user)) {
-            onUpdate(ProStatus(isPro = true, planLabel = "ADMIN PRO • LIFETIME"))
+            onUpdate(
+                ProStatus(
+                    isPro = true,
+                    planLabel = "ADMIN PRO • LIFETIME",
+                    expiryText = "Lifetime (Never Expires)",
+                    redeemedKey = "ADMIN ACCESS"
+                )
+            )
         }
 
         val userRef = db.collection("users").document(user.uid)
 
-        // Ensure basic user document exists
         val initData = mapOf(
             "email" to (user.email ?: ""),
             "lastSeen" to System.currentTimeMillis()
@@ -43,29 +50,60 @@ object ProManager {
 
         return userRef.addSnapshotListener { snapshot, _ ->
             if (isAdmin(user)) {
-                onUpdate(ProStatus(isPro = true, planLabel = "ADMIN PRO • LIFETIME"))
+                onUpdate(
+                    ProStatus(
+                        isPro = true,
+                        planLabel = "ADMIN PRO • LIFETIME",
+                        expiryText = "Lifetime (Never Expires)",
+                        redeemedKey = "ADMIN ACCESS"
+                    )
+                )
                 return@addSnapshotListener
             }
 
             if (snapshot != null && snapshot.exists()) {
                 val plan = snapshot.getString("plan") ?: "FREE"
                 val expiresAt = snapshot.getLong("expiresAt") ?: 0L
+                val key = snapshot.getString("redeemedKey") ?: "None"
                 val now = System.currentTimeMillis()
+                val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
 
                 if (plan == "PRO") {
                     if (expiresAt == 0L) {
-                        onUpdate(ProStatus(isPro = true, planLabel = "PRO • LIFETIME"))
+                        onUpdate(
+                            ProStatus(
+                                isPro = true,
+                                planLabel = "PRO • LIFETIME",
+                                expiryText = "Lifetime (Never Expires)",
+                                redeemedKey = key
+                            )
+                        )
                     } else if (expiresAt > now) {
-                        val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-                        onUpdate(ProStatus(isPro = true, planLabel = "PRO • Valid till ${sdf.format(Date(expiresAt))}"))
+                        val dateStr = sdf.format(Date(expiresAt))
+                        onUpdate(
+                            ProStatus(
+                                isPro = true,
+                                planLabel = "PRO • Valid till ${SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(expiresAt))}",
+                                expiryText = dateStr,
+                                redeemedKey = key
+                            )
+                        )
                     } else {
-                        onUpdate(ProStatus(isPro = false, planLabel = "PRO EXPIRED • FREE"))
+                        val dateStr = sdf.format(Date(expiresAt))
+                        onUpdate(
+                            ProStatus(
+                                isPro = false,
+                                planLabel = "PRO EXPIRED • FREE",
+                                expiryText = "Expired on $dateStr",
+                                redeemedKey = key
+                            )
+                        )
                     }
                 } else {
-                    onUpdate(ProStatus(isPro = false, planLabel = "FREE PLAN"))
+                    onUpdate(ProStatus())
                 }
             } else {
-                onUpdate(ProStatus(isPro = false, planLabel = "FREE PLAN"))
+                onUpdate(ProStatus())
             }
         }
     }

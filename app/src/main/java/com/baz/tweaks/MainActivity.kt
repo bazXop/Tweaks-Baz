@@ -252,6 +252,12 @@ fun TweaksBazApp(
     var showRedeemDialog by remember { mutableStateOf(false) }
     var showAdminDialog by remember { mutableStateOf(false) }
 
+    // 3-Line Menu & Dialog States
+    var showMenu by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var showExpiryDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+
     var isHudRunning by remember { mutableStateOf(FloatingHudService.isRunning) }
     var isHudHidden by remember { mutableStateOf(FloatingHudService.isHidden) }
     var installedApps by remember { mutableStateOf<List<InstalledAppItem>>(emptyList()) }
@@ -356,6 +362,35 @@ fun TweaksBazApp(
         )
     }
 
+    if (showProfileDialog) {
+        ProfileDialog(
+            user = user,
+            proStatus = proStatus,
+            onLogout = {
+                showProfileDialog = false
+                onLogout()
+            },
+            onDismiss = { showProfileDialog = false }
+        )
+    }
+
+    if (showExpiryDialog) {
+        KeyExpiryDialog(
+            proStatus = proStatus,
+            onOpenRedeem = {
+                showExpiryDialog = false
+                showRedeemDialog = true
+            },
+            onDismiss = { showExpiryDialog = false }
+        )
+    }
+
+    if (showAboutDialog) {
+        AboutDialog(
+            onDismiss = { showAboutDialog = false }
+        )
+    }
+
     Scaffold(
         containerColor = bgBlack,
         bottomBar = {
@@ -393,35 +428,89 @@ fun TweaksBazApp(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "TWEAKS BAZ",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.5.sp
-                    )
-                    Text(
-                        text = user.email ?: "Signed In",
-                        color = Color.Gray,
-                        fontSize = 11.sp
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(cardDark, RoundedCornerShape(10.dp))
+                                .border(1.dp, neonCyan.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .clickable { showMenu = true }
+                        ) {
+                            Text(
+                                text = "☰",
+                                color = neonCyan,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                            modifier = Modifier
+                                .background(Color(0xFF101318))
+                                .border(1.dp, neonCyan.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("👤  Profile", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) },
+                                onClick = {
+                                    showMenu = false
+                                    showProfileDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("🔑  Key Expiry Date", color = neonAmber, fontSize = 13.sp, fontWeight = FontWeight.Bold) },
+                                onClick = {
+                                    showMenu = false
+                                    showExpiryDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ℹ️  About", color = neonCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold) },
+                                onClick = {
+                                    showMenu = false
+                                    showAboutDialog = true
+                                }
+                            )
+                            HorizontalDivider(color = Color.DarkGray)
+                            DropdownMenuItem(
+                                text = { Text("🚪  Logout", color = neonRed, fontSize = 13.sp, fontWeight = FontWeight.Bold) },
+                                onClick = {
+                                    showMenu = false
+                                    onLogout()
+                                }
+                            )
+                        }
+                    }
+
+                    Column {
+                        Text(
+                            text = "TWEAKS BAZ",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.5.sp
+                        )
+                        Text(
+                            text = user.email ?: "Signed In",
+                            color = Color.Gray,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = onManualRefresh,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("REFRESH", color = neonCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = onLogout,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("LOGOUT", color = neonRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
+
+                OutlinedButton(
+                    onClick = onManualRefresh,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text("REFRESH", color = neonCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -613,6 +702,178 @@ fun TweaksBazApp(
             }
         }
     }
+}
+
+@Composable
+fun ProfileDialog(
+    user: FirebaseUser,
+    proStatus: ProStatus,
+    onLogout: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101318),
+        title = {
+            Text("👤 USER PROFILE", color = Color(0xFF00E5FF), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF06080A), RoundedCornerShape(10.dp))
+                        .border(1.dp, Color.DarkGray, RoundedCornerShape(10.dp))
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SpecRow("Name", user.displayName ?: "Tweaks Baz User")
+                        SpecRow("Email", user.email ?: "N/A")
+                        SpecRow("Plan", if (proStatus.isPro) "PRO" else "FREE")
+                        SpecRow("Status", proStatus.planLabel)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onLogout,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF1744))
+            ) {
+                Text("LOGOUT", color = Color.White, fontWeight = FontWeight.ExtraBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = Color.Gray)
+            }
+        }
+    )
+}
+
+@Composable
+fun KeyExpiryDialog(
+    proStatus: ProStatus,
+    onOpenRedeem: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101318),
+        title = {
+            Text("🔑 KEY EXPIRY DATE", color = Color(0xFFFFAB00), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF06080A), RoundedCornerShape(10.dp))
+                        .border(
+                            1.dp,
+                            if (proStatus.isPro) Color(0xFF00E676) else Color(0xFFFFAB00),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SpecRow("Current Plan", if (proStatus.isPro) "PRO ACTIVE" else "FREE PLAN")
+                        SpecRow("Active Key", proStatus.redeemedKey)
+                        SpecRow("Expiry Date", proStatus.expiryText)
+                    }
+                }
+                if (!proStatus.isPro) {
+                    Button(
+                        onClick = onOpenRedeem,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFAB00)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("REDEEM / BUY PRO KEY", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = Color.Gray)
+            }
+        }
+    )
+}
+
+@Composable
+fun AboutDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var copiedMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101318),
+        title = {
+            Text("ℹ️ ABOUT APP", color = Color(0xFF00E5FF), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF06080A), RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SpecRow("App Name", "Tweaks Baz")
+                        SpecRow("Version", "v8.0 Pro")
+                        SpecRow("Developer", "BAZ OP")
+                        SpecRow("Contact Service", "rexop220@gmail.com")
+                    }
+                }
+                Text(
+                    text = "Tweaks Baz is a Dual-Engine (Root & Shizuku) Android performance and gaming optimization app developed by BAZ OP.",
+                    color = Color.LightGray,
+                    fontSize = 11.sp
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            try {
+                                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:rexop220@gmail.com"))
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                clipboard.setText(AnnotatedString("rexop220@gmail.com"))
+                                copiedMsg = "Email copied: rexop220@gmail.com"
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("EMAIL US", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString("rexop220@gmail.com"))
+                            copiedMsg = "Email copied!"
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("COPY EMAIL", color = Color(0xFF00E676), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (copiedMsg != null) {
+                    Text(copiedMsg!!, color = Color(0xFF00E676), fontSize = 11.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = Color.Gray)
+            }
+        }
+    )
 }
 
 @Composable
