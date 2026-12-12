@@ -1371,6 +1371,7 @@ fun RootKernelTab(
     onDropCache: () -> Unit,
     onGpuLock: (Boolean) -> Unit,
     onStorageBoost: (Boolean) -> Unit,
+    onBgmiInGame120: (Boolean) -> Unit,
     onBgmiSpoof: (Boolean) -> Unit,
     onKernelReset: () -> Unit
 ) {
@@ -1521,6 +1522,7 @@ fun TweaksTab(
     onPingBoost: (Boolean) -> Unit,
     onGraphicsBoost: (Boolean) -> Unit,
     onOemPause: (Boolean) -> Unit,
+    onSystemFpsUnlock: (Boolean) -> Unit,
     onBgmiSav120: (Boolean) -> Unit
 ) {
     var targetPkg by remember { mutableStateOf("com.pubg.imobile") }
