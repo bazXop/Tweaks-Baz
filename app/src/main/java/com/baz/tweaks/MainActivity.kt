@@ -22,7 +22,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -242,8 +244,13 @@ fun TweaksBazApp(
     var selectedTab by remember { mutableIntStateOf(0) }
     var engineMode by remember { mutableStateOf(EngineMode.NONE) }
     var telemetry by remember { mutableStateOf(ShellManager.getTelemetry(context)) }
-    var consoleLog by remember { mutableStateOf("Welcome ${user.displayName ?: user.email ?: "User"}! Tweaks Baz v6.0 Ready.") }
+    var consoleLog by remember { mutableStateOf("Welcome ${user.displayName ?: user.email ?: "User"}! Tweaks Baz v7.0 Ready.") }
     var isBusy by remember { mutableStateOf(false) }
+
+    var proStatus by remember { mutableStateOf(ProStatus()) }
+    val isAdmin = remember(user.email) { ProManager.isAdmin(user) }
+    var showRedeemDialog by remember { mutableStateOf(false) }
+    var showAdminDialog by remember { mutableStateOf(false) }
 
     var isHudRunning by remember { mutableStateOf(FloatingHudService.isRunning) }
     var isHudHidden by remember { mutableStateOf(FloatingHudService.isHidden) }
@@ -255,6 +262,13 @@ fun TweaksBazApp(
     var activeGovernor by remember { mutableStateOf<String?>(null) }
     var activeThermalDisabled by remember { mutableStateOf<Boolean?>(null) }
     var activeSwappiness by remember { mutableStateOf<Int?>(null) }
+
+    DisposableEffect(user.uid) {
+        val reg = ProManager.observeProStatus(user) { status ->
+            proStatus = status
+        }
+        onDispose { reg.remove() }
+    }
 
     LaunchedEffect(refreshTrigger) {
         engineMode = withContext(Dispatchers.IO) { ShellManager.detectMode() }
@@ -273,6 +287,10 @@ fun TweaksBazApp(
     }
 
     fun handleHudHideShow() {
+        if (!proStatus.isPro) {
+            showRedeemDialog = true
+            return
+        }
         if (!Settings.canDrawOverlays(context)) {
             consoleLog = "Overlay permission required! Settings khul rahi hai..."
             val intent = Intent(
@@ -321,6 +339,23 @@ fun TweaksBazApp(
     val neonAmber = Color(0xFFFFAB00)
     val neonRed = Color(0xFFFF1744)
 
+    if (showRedeemDialog) {
+        RedeemKeyDialog(
+            user = user,
+            onDismiss = { showRedeemDialog = false },
+            onSuccess = { msg ->
+                consoleLog = msg
+                showRedeemDialog = false
+            }
+        )
+    }
+
+    if (showAdminDialog) {
+        AdminKeyDialog(
+            onDismiss = { showAdminDialog = false }
+        )
+    }
+
     Scaffold(
         containerColor = bgBlack,
         bottomBar = {
@@ -335,7 +370,12 @@ fun TweaksBazApp(
                 NavTabButton("HOME", selectedTab == 0, neonCyan, Modifier.weight(1f)) { selectedTab = 0 }
                 NavTabButton("GAMES", selectedTab == 1, neonAmber, Modifier.weight(1f)) { selectedTab = 1 }
                 NavTabButton("TWEAKS", selectedTab == 2, neonGreen, Modifier.weight(1f)) { selectedTab = 2 }
-                NavTabButton("ROOT", selectedTab == 3, neonRed, Modifier.weight(1f)) { selectedTab = 3 }
+                NavTabButton(
+                    if (proStatus.isPro) "ROOT" else "🔒 ROOT",
+                    selectedTab == 3,
+                    neonRed,
+                    Modifier.weight(1f)
+                ) { selectedTab = 3 }
             }
         }
     ) { innerPadding ->
@@ -389,8 +429,12 @@ fun TweaksBazApp(
                 0 -> DashboardTab(
                     engineMode = engineMode,
                     telemetry = telemetry,
+                    proStatus = proStatus,
+                    isAdmin = isAdmin,
                     isHudVisible = isHudRunning && !isHudHidden,
                     activeProfile = activeProfile,
+                    onOpenRedeem = { showRedeemDialog = true },
+                    onOpenAdmin = { showAdminDialog = true },
                     onToggleHudHideShow = { handleHudHideShow() },
                     cardDark = cardDark,
                     neonCyan = neonCyan,
@@ -399,6 +443,10 @@ fun TweaksBazApp(
                     neonRed = neonRed,
                     isBusy = isBusy,
                     onProfileClick = { profile ->
+                        if (profile == "ULTRA" && !proStatus.isPro) {
+                            showRedeemDialog = true
+                            return@DashboardTab
+                        }
                         runTask(
                             label = "Profile: $profile",
                             onDone = {
@@ -466,6 +514,7 @@ fun TweaksBazApp(
                     }
                 )
                 3 -> RootKernelTab(
+                    isPro = proStatus.isPro,
                     isRoot = engineMode == EngineMode.ROOT,
                     activeGovernor = activeGovernor,
                     activeThermalDisabled = activeThermalDisabled,
@@ -476,6 +525,7 @@ fun TweaksBazApp(
                     neonAmber = neonAmber,
                     neonRed = neonRed,
                     isBusy = isBusy,
+                    onOpenRedeem = { showRedeemDialog = true },
                     onGovernor = { gov ->
                         runTask("CPU Speed: $gov", onDone = { activeGovernor = gov }) {
                             ShellManager.setCpuGovernor(engineMode, gov)
@@ -532,6 +582,167 @@ fun TweaksBazApp(
             }
         }
     }
+}
+
+@Composable
+fun RedeemKeyDialog(
+    user: FirebaseUser,
+    onDismiss: () -> Unit,
+    onSuccess: (String) -> Unit
+) {
+    var keyInput by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        containerColor = Color(0xFF101318),
+        title = {
+            Text("UNLOCK TWEAKS BAZ PRO", color = Color(0xFFFFAB00), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Pro features (FPS Meter, ULTRA Mode, Root Kernel Tweaks) unlock karne ke liye apni License Key daalein:",
+                    color = Color.LightGray,
+                    fontSize = 12.sp
+                )
+                OutlinedTextField(
+                    value = keyInput,
+                    onValueChange = { keyInput = it.uppercase() },
+                    singleLine = true,
+                    placeholder = { Text("BAZ-XXXX-XXXX", color = Color.Gray, fontSize = 12.sp) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFFFFAB00),
+                        unfocusedBorderColor = Color.DarkGray
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = Color(0xFFFF1744), fontSize = 11.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    isLoading = true
+                    errorMsg = null
+                    ProManager.redeemKey(user, keyInput) { ok, msg ->
+                        isLoading = false
+                        if (ok) onSuccess(msg) else errorMsg = msg
+                    }
+                },
+                enabled = !isLoading,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFAB00))
+            ) {
+                Text(if (isLoading) "CHECKING..." else "ACTIVATE", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isLoading) {
+                Text("CANCEL", color = Color.Gray)
+            }
+        }
+    )
+}
+
+@Composable
+fun AdminKeyDialog(onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var generatedKey by remember { mutableStateOf<String?>(null) }
+    var statusText by remember { mutableStateOf("Nayi Pro Key generate karne ke liye duration chuno:") }
+    var isLoading by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        containerColor = Color(0xFF101318),
+        title = {
+            Text("ADMIN KEY GENERATOR", color = Color(0xFF00E5FF), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(statusText, color = Color.LightGray, fontSize = 12.sp)
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            isLoading = true
+                            ProManager.generateKey(30L) { ok, res ->
+                                isLoading = false
+                                if (ok) {
+                                    generatedKey = res
+                                    statusText = "30 Days Pro Key ban gayi hai:"
+                                } else {
+                                    statusText = res
+                                }
+                            }
+                        },
+                        enabled = !isLoading,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("30 DAYS", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Button(
+                        onClick = {
+                            isLoading = true
+                            ProManager.generateKey(0L) { ok, res ->
+                                isLoading = false
+                                if (ok) {
+                                    generatedKey = res
+                                    statusText = "Lifetime Pro Key ban gayi hai:"
+                                } else {
+                                    statusText = res
+                                }
+                            }
+                        },
+                        enabled = !isLoading,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("LIFETIME", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+
+                if (generatedKey != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF06080A), RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0xFFFFAB00), RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = generatedKey!!,
+                            color = Color(0xFFFFAB00),
+                            fontSize = 16.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(generatedKey!!))
+                            statusText = "Copied! Ab user ko send kar sakte ho."
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFAB00)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("COPY KEY", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = Color.Gray)
+            }
+        }
+    )
 }
 
 @Composable
@@ -602,8 +813,12 @@ fun GamesTab(
 fun DashboardTab(
     engineMode: EngineMode,
     telemetry: SystemTelemetry,
+    proStatus: ProStatus,
+    isAdmin: Boolean,
     isHudVisible: Boolean,
     activeProfile: String?,
+    onOpenRedeem: () -> Unit,
+    onOpenAdmin: () -> Unit,
     onToggleHudHideShow: () -> Unit,
     cardDark: Color,
     neonCyan: Color,
@@ -613,6 +828,50 @@ fun DashboardTab(
     isBusy: Boolean,
     onProfileClick: (String) -> Unit
 ) {
+    // Pro Plan Status Card
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cardDark, RoundedCornerShape(14.dp))
+            .border(1.dp, if (proStatus.isPro) neonAmber else Color.DarkGray, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (proStatus.isPro) "★ ${proStatus.planLabel}" else proStatus.planLabel,
+                color = if (proStatus.isPro) neonAmber else Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = if (proStatus.isPro) "All Pro features unlocked" else "Unlock FPS Meter, ULTRA & Root",
+                color = Color.Gray,
+                fontSize = 10.sp
+            )
+        }
+        if (isAdmin) {
+            Button(
+                onClick = onOpenAdmin,
+                colors = ButtonDefaults.buttonColors(containerColor = neonCyan),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text("GEN KEY", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        } else if (!proStatus.isPro) {
+            Button(
+                onClick = onOpenRedeem,
+                colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text("REDEEM KEY", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+
     val (statusText, statusColor) = when (engineMode) {
         EngineMode.ROOT -> "ROOT ENGINE ACTIVE" to neonGreen
         EngineMode.SHIZUKU -> "SHIZUKU ENGINE ACTIVE" to neonCyan
@@ -656,7 +915,7 @@ fun DashboardTab(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "FPS Meter",
+                text = if (proStatus.isPro) "FPS Meter" else "🔒 FPS Meter (PRO)",
                 color = if (isHudVisible) neonGreen else Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
@@ -670,13 +929,13 @@ fun DashboardTab(
         Button(
             onClick = onToggleHudHideShow,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (isHudVisible) neonAmber else neonCyan
+                containerColor = if (!proStatus.isPro) neonAmber else if (isHudVisible) neonAmber else neonCyan
             ),
             shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Text(
-                text = if (isHudVisible) "HIDE" else "SHOW",
+                text = if (!proStatus.isPro) "UNLOCK" else if (isHudVisible) "HIDE" else "SHOW",
                 color = Color.Black,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -715,7 +974,7 @@ fun DashboardTab(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChip("BALANCED", Color.LightGray, !isBusy, activeProfile == "BALANCED", Modifier.weight(1f)) { onProfileClick("BALANCED") }
             ActionChip("GAMING", neonCyan, !isBusy, activeProfile == "GAMING", Modifier.weight(1f)) { onProfileClick("GAMING") }
-            ActionChip("ULTRA", neonGreen, !isBusy, activeProfile == "ULTRA", Modifier.weight(1f)) { onProfileClick("ULTRA") }
+            ActionChip(if (proStatus.isPro) "ULTRA" else "🔒 ULTRA", neonGreen, !isBusy, activeProfile == "ULTRA", Modifier.weight(1f)) { onProfileClick("ULTRA") }
         }
     }
 
@@ -736,6 +995,7 @@ fun DashboardTab(
 
 @Composable
 fun RootKernelTab(
+    isPro: Boolean,
     isRoot: Boolean,
     activeGovernor: String?,
     activeThermalDisabled: Boolean?,
@@ -746,12 +1006,42 @@ fun RootKernelTab(
     neonAmber: Color,
     neonRed: Color,
     isBusy: Boolean,
+    onOpenRedeem: () -> Unit,
     onGovernor: (String) -> Unit,
     onThermal: (Boolean) -> Unit,
     onSwappiness: (Int) -> Unit,
     onDropCache: () -> Unit,
     onKernelReset: () -> Unit
 ) {
+    if (!isPro) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(cardDark, RoundedCornerShape(16.dp))
+                .border(1.dp, neonAmber, RoundedCornerShape(16.dp))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("🔒 PRO FEATURE LOCKED", color = neonAmber, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Text(
+                text = "Root Kernel Tweaks (CPU Speed, Heating Limit, RAM Mode) sirf PRO users ke liye hain.",
+                color = Color.LightGray,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center
+            )
+            Button(
+                onClick = onOpenRedeem,
+                colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("REDEEM PRO KEY", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        return
+    }
+
     if (!isRoot) {
         Box(
             modifier = Modifier

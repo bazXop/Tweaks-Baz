@@ -12,8 +12,8 @@ android {
         applicationId = "com.baz.tweaks"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "6.0-pro"
+        versionCode = 7
+        versionName = "7.0-pro"
     }
 
     signingConfigs {
@@ -70,5 +70,6 @@ dependencies {
     // Firebase Auth & Google Sign-In
     implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
     implementation("com.google.firebase:firebase-auth-ktx")
+    implementation("com.google.firebase:firebase-firestore-ktx")
     implementation("com.google.android.gms:play-services-auth:21.2.0")
 }
