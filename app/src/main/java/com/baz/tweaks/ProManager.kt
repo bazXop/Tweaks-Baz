@@ -17,7 +17,7 @@ data class ProStatus(
 object ProManager {
 
     // Apna Admin Gmail neeche set karein (Step 2B se automatic update ho jayega)
-    const val ADMIN_EMAIL = "apna_email@gmail.com"
+    const val ADMIN_EMAIL = "gorilagaming18@gmail.com"
 
     private val db: FirebaseFirestore
         get() = FirebaseFirestore.getInstance()
