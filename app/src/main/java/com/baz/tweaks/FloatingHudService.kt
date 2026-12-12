@@ -6,270 +6,216 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
+import kotlinx.coroutines.*
 
 class FloatingHudService : Service() {
 
     companion object {
-        const val ACTION_TOGGLE_HIDE = "com.baz.tweaks.ACTION_TOGGLE_HIDE"
-        const val ACTION_SHOW = "com.baz.tweaks.ACTION_SHOW"
-        const val ACTION_HIDE = "com.baz.tweaks.ACTION_HIDE"
+        const val ACTION_SHOW = "com.baz.tweaks.ACTION_SHOW_HUD"
+        const val ACTION_HIDE = "com.baz.tweaks.ACTION_HIDE_HUD"
+        const val ACTION_TOGGLE = "com.baz.tweaks.ACTION_TOGGLE_HUD"
+        private const val CHANNEL_ID = "tweaks_baz_fps_hud"
+        private const val NOTIF_ID = 101
 
-        @Volatile
-        var isRunning: Boolean = false
-
-        @Volatile
-        var isHidden: Boolean = false
+        @Volatile var isRunning: Boolean = false
+        @Volatile var isHidden: Boolean = false
     }
 
-    private lateinit var windowManager: WindowManager
+    private var windowManager: WindowManager? = null
     private var hudView: TextView? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var executor: ScheduledExecutorService? = null
-
-    private var engineMode: EngineMode = EngineMode.NONE
-    private var timeStatsEnabled = false
-
-    // Fallback (Android 8-10)
-    private var lastFlipCount: Long = -1L
-    private var lastTimeMs: Long = 0L
-
-    private val avgFpsRegex = Regex("averageFPS\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)")
-    private val parcelRegex = Regex("Parcel\\(([^)]+)\\)")
-    private val hexTokenRegex = Regex("\\b[0-9a-fA-F]{8}\\b")
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var fpsJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         isRunning = true
-        isHidden = false
-        startForegroundNotification()
+        createNotificationChannel()
+        startForeground(NOTIF_ID, buildNotification())
         setupOverlay()
         startRealFpsLoop()
     }
 
-    private fun startRealFpsLoop() {
-        executor = Executors.newSingleThreadScheduledExecutor()
-        executor?.scheduleAtFixedRate({
-            if (!isRunning || isHidden) return@scheduleAtFixedRate
-
-            if (engineMode == EngineMode.NONE || engineMode == EngineMode.SHIZUKU_NO_PERM) {
-                engineMode = ShellManager.detectMode()
-            }
-
-            if (engineMode != EngineMode.ROOT && engineMode != EngineMode.SHIZUKU) {
-                updateHudText("NO ENGINE", Color.parseColor("#FF1744"))
-                return@scheduleAtFixedRate
-            }
-
-            // Enable SurfaceFlinger timestats once
-            if (!timeStatsEnabled) {
-                ShellManager.executeCommand(engineMode, "dumpsys SurfaceFlinger --timestats -clear -enable")
-                timeStatsEnabled = true
-                return@scheduleAtFixedRate
-            }
-
-            // Method 1: Android 11-17 official SurfaceFlinger timestats
-            val statsOut = ShellManager.executeCommand(
-                engineMode,
-                "dumpsys SurfaceFlinger --timestats -dump -clear | grep -m 1 'averageFPS'"
-            )
-            val fpsMatch = avgFpsRegex.find(statsOut)
-
-            val fps: Int? = if (fpsMatch != null) {
-                fpsMatch.groupValues[1].toFloatOrNull()?.roundToInt()?.coerceIn(0, 240)
-            } else {
-                // Method 2: Fallback for older Android 8-10
-                readFallbackFlipFps(engineMode)
-            }
-
-            if (fps != null) {
-                val color = when {
-                    fps >= 55 -> Color.parseColor("#00E676") // Neon Green
-                    fps >= 35 -> Color.parseColor("#FFAB00") // Amber
-                    else -> Color.parseColor("#FF1744")      // Red
-                }
-                updateHudText("$fps FPS", color)
-            }
-        }, 0, 1000, TimeUnit.MILLISECONDS)
-    }
-
-    private fun readFallbackFlipFps(mode: EngineMode): Int? {
-        val output = ShellManager.executeCommand(mode, "service call SurfaceFlinger 1013")
-        val nowMs = System.currentTimeMillis()
-        val insideParcel = parcelRegex.find(output)?.groupValues?.get(1) ?: return null
-        val tokens = hexTokenRegex.findAll(insideParcel).map { it.value }.toList()
-        if (tokens.isEmpty()) return null
-        val targetHex = if (tokens.size >= 2 && tokens[0] == "00000000") tokens[1] else tokens[0]
-        val flipCount = targetHex.toLongOrNull(16) ?: return null
-
-        var calculated: Int? = null
-        if (lastFlipCount >= 0L && nowMs > lastTimeMs) {
-            val deltaFrames = flipCount - lastFlipCount
-            val deltaMs = nowMs - lastTimeMs
-            if (deltaFrames >= 0L) {
-                calculated = ((deltaFrames * 1000L) / deltaMs).toInt().coerceIn(0, 240)
-            }
-        }
-        lastFlipCount = flipCount
-        lastTimeMs = nowMs
-        return calculated
-    }
-
-    private fun updateHudText(text: String, color: Int) {
-        mainHandler.post {
-            hudView?.text = text
-            hudView?.setTextColor(color)
-        }
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_HIDE -> setHudHidden(true)
-            ACTION_SHOW -> setHudHidden(false)
-            ACTION_TOGGLE_HIDE -> setHudHidden(!isHidden)
+            ACTION_HIDE -> setHudVisibility(false)
+            ACTION_SHOW -> setHudVisibility(true)
+            ACTION_TOGGLE -> setHudVisibility(isHidden)
         }
         return START_STICKY
     }
 
-    private fun setHudHidden(hidden: Boolean) {
-        isHidden = hidden
-        if (!hidden) {
-            timeStatsEnabled = false
-            lastFlipCount = -1L
+    private fun setHudVisibility(show: Boolean) {
+        isHidden = !show
+        hudView?.post {
+            hudView?.visibility = if (show) View.VISIBLE else View.GONE
         }
-        hudView?.visibility = if (hidden) View.GONE else View.VISIBLE
-        updateNotification()
-    }
-
-    private fun buildNotification(): Notification {
-        val channelId = "tweaks_baz_hud"
-        val toggleIntent = Intent(this, FloatingHudService::class.java).apply {
-            action = ACTION_TOGGLE_HIDE
-        }
-        val pendingIntent = PendingIntent.getService(
-            this,
-            0,
-            toggleIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val statusText = if (isHidden) "Hidden • Tap to SHOW" else "Visible • Tap to HIDE"
-
-        return Notification.Builder(this, channelId)
-            .setContentTitle("FPS Meter")
-            .setContentText(statusText)
-            .setSmallIcon(android.R.drawable.ic_menu_info_details)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
-    }
-
-    private fun startForegroundNotification() {
-        val channelId = "tweaks_baz_hud"
-        val nm = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            channelId,
-            "FPS Meter Overlay",
-            NotificationManager.IMPORTANCE_LOW
-        )
-        nm.createNotificationChannel(channel)
-
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(101, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(101, notification)
-        }
-    }
-
-    private fun updateNotification() {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(101, buildNotification())
     }
 
     private fun setupOverlay() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val tv = TextView(this).apply {
-            text = "-- FPS"
-            setTextColor(Color.parseColor("#00E676"))
+            text = "FPS: --"
             textSize = 13f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00E676"))
             setPadding(24, 10, 24, 10)
+            typeface = android.graphics.Typeface.MONOSPACE
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC080A0E"))
-                cornerRadius = 28f
+                setColor(Color.parseColor("#CC0A0D12"))
+                cornerRadius = 24f
                 setStroke(2, Color.parseColor("#00E5FF"))
             }
         }
-        hudView = tv
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 40
-            y = 120
+            y = 140
         }
 
-        var initX = 0
-        var initY = 0
-        var initTouchX = 0f
-        var initTouchY = 0f
+        tv.setOnTouchListener(object : View.OnTouchListener {
+            private var initX = 0
+            private var initY = 0
+            private var touchX = 0f
+            private var touchY = 0f
 
-        tv.setOnTouchListener { _: View, event: MotionEvent ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initX = params.x
-                    initY = params.y
-                    initTouchX = event.rawX
-                    initTouchY = event.rawY
-                    true
+            override fun onTouch(v: View?, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initX = params.x
+                        initY = params.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = initX + (event.rawX - touchX).toInt()
+                        params.y = initY + (event.rawY - touchY).toInt()
+                        windowManager?.updateViewLayout(tv, params)
+                        return true
+                    }
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    params.x = initX + (event.rawX - initTouchX).toInt()
-                    params.y = initY + (event.rawY - initTouchY).toInt()
-                    windowManager.updateViewLayout(tv, params)
-                    true
+                return false
+            }
+        })
+
+        hudView = tv
+        layoutParams = params
+        windowManager?.addView(tv, params)
+    }
+
+    private fun readSurfaceFlingerFrames(mode: EngineMode): Long? {
+        val out = ShellManager.executeCommand(mode, "service call SurfaceFlinger 1013")
+        val match = Regex("Parcel\\(\\s*([0-9a-fA-F]+)\\s+([0-9a-fA-F]+)").find(out)
+        val hex = match?.groupValues?.getOrNull(2) ?: return null
+        return hex.toLongOrNull(16)
+    }
+
+    private fun startRealFpsLoop() {
+        fpsJob?.cancel()
+        fpsJob = serviceScope.launch {
+            val mode = ShellManager.detectMode()
+            var lastFrames: Long? = null
+            var lastTime = System.currentTimeMillis()
+
+            while (isActive) {
+                if (!isHidden && mode != EngineMode.NONE) {
+                    val now = System.currentTimeMillis()
+                    val currFrames = readSurfaceFlingerFrames(mode)
+
+                    if (currFrames != null && lastFrames != null) {
+                        val dt = (now - lastTime).coerceAtLeast(1L)
+                        val df = (currFrames - lastFrames).coerceAtLeast(0L)
+                        val realFps = ((df * 1000L) / dt).toInt().coerceIn(0, 144)
+
+                        withContext(Dispatchers.Main) {
+                            hudView?.text = "FPS: $realFps"
+                            val color = when {
+                                realFps >= 55 -> "#00E676"
+                                realFps >= 40 -> "#FFAB00"
+                                else -> "#FF1744"
+                            }
+                            hudView?.setTextColor(Color.parseColor(color))
+                        }
+                    }
+                    lastFrames = currFrames
+                    lastTime = now
                 }
-                else -> false
+                delay(1000)
             }
         }
+    }
 
-        windowManager.addView(tv, params)
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "Tweaks Baz FPS Meter",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val toggleIntent = Intent(this, FloatingHudService::class.java).apply {
+            action = ACTION_TOGGLE
+        }
+        val pi = PendingIntent.getService(
+            this, 0, toggleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        return builder
+            .setContentTitle("Tweaks Baz Real FPS Meter")
+            .setContentText("Tap to Hide / Show FPS overlay")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
     }
 
     override fun onDestroy() {
+        super.onDestroy()
         isRunning = false
         isHidden = false
-        executor?.shutdownNow()
-        try {
-            hudView?.let { windowManager.removeView(it) }
-        } catch (_: Exception) {}
-        hudView = null
-        super.onDestroy()
+        fpsJob?.cancel()
+        serviceScope.cancel()
+        hudView?.let {
+            try { windowManager?.removeView(it) } catch (_: Exception) {}
+        }
     }
 }
